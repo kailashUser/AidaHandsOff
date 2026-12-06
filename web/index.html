@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home · AIDA HandsOff</title>
+<link rel="stylesheet" href="aida.css">
+</head>
+<body>
+<div class="glow" aria-hidden="true"></div>
+<div class="shell">
+  <nav class="side" id="nav" aria-label="Main"></nav>
+  <main>
+    <div class="wrap">
+      <header class="page rise">
+        <div>
+          <h1>AIDA HandsOff</h1>
+          <p>Files and e-mails come in, AIDA reads and checks them, you approve, the work is done.</p>
+        </div>
+        <div style="display:flex; gap:10px"><a class="btn ghost" href="tracking.html">Track shipments</a><a class="btn primary" href="commission.html">New commission check</a></div>
+      </header>
+
+      <section class="grid tiles rise" id="tiles"></section>
+      <p class="note" id="roiNote"></p>
+
+      <section class="card rise">
+        <h2>Skills</h2>
+        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(260px,1fr))">
+          <a class="pattern low" href="commission.html" style="color:inherit"><span class="ttl">Commission check <span class="pill p-green">Live</span></span>
+            <span class="d">Logix commission report vs COSCO freight list (OFT) → differences, root causes, e-mail.</span></a>
+          <a class="pattern info" href="crew.html" style="color:inherit"><span class="ttl">Crew jobs <span class="pill p-green">Live · PDPA masked</span></span>
+            <span class="d">Crew e-mail → checks → crew, charges and reply → LogixNS upload file (test DB).</span></a>
+          <a class="pattern low" href="tracking.html" style="color:inherit"><span class="ttl">Shipment tracking <span class="pill p-green">Live · SafeCube API</span></span>
+            <span class="d">Shipment numbers or a customer e-mail → tracking API → delays and changes → Teams card and customer notices.</span></a>
+        </div>
+      </section>
+
+      <section class="card rise" id="claims">
+        <h2>Follow-ups with principals</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>#</th><th>Principal</th><th>Voyage</th><th>Scope</th><th class="r">Commission affected</th><th class="r">Agreed</th><th class="r">Recovered</th><th>Status</th><th>Update</th></tr></thead>
+          <tbody id="claimRows"></tbody></table></div>
+      </section>
+
+      <section class="card rise">
+        <h2>Recent jobs</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>#</th><th>Task</th><th>File</th><th>Result</th><th>Status</th><th>When</th><th></th></tr></thead>
+          <tbody id="jobRows"></tbody></table></div>
+      </section>
+    </div>
+  </main>
+</div>
+<script src="aida.js"></script>
+<script>
+AIDA.nav("home");
+const E = AIDA.esc;
+
+async function load() {
+  const [s, jobs, claims] = await Promise.all([AIDA.api("/api/status"), AIDA.api("/api/jobs"), AIDA.api("/api/claims")]);
+  const k = s.kpis;
+  document.getElementById("tiles").innerHTML = `
+    <div class="card tile"><div class="label">Waiting approval</div><div class="num">${k.waiting}</div><div class="sub">jobs ready for a person</div></div>
+    <div class="card tile"><div class="label">Raised with principals</div><div class="num">${AIDA.usd(k.claimed_usd, 2)}</div><div class="sub">USD, agreed: ${AIDA.usd(k.agreed_usd, 2)}</div></div>
+    <div class="card tile hero"><div class="label">Recovered</div><div class="num">${AIDA.usd(k.recovered_usd, 2)}</div><div class="sub">USD back from principals</div></div>
+    <div class="card tile"><div class="label">Hours saved</div><div class="num">${AIDA.num(s.hours_saved)}</div><div class="sub">${k.approved} jobs approved</div></div>
+    <div class="card tile"><div class="label">AI cost</div><div class="num">${AIDA.usd(k.ai.cost_usd, 2)}</div><div class="sub">USD, ${k.ai.calls} Claude calls</div></div>`;
+  const b = s.baselines;
+  document.getElementById("roiNote").textContent = (b.measured ? "Baselines measured with the teams: " : "Baselines are placeholders until measured with the teams: ")
+    + `commission ${b.manual_min.COMMISSION} min by hand vs ${b.aida_min.COMMISSION} min with AIDA.`;
+
+  document.getElementById("claimRows").innerHTML = claims.length ? claims.map((c) => `<tr>
+    <td>${c.id}</td><td>${E(c.principal)}</td><td class="mono"><a href="commission.html?job=${c.job_id}">${E(c.reference || "job " + c.job_id)}</a></td><td>${E(c.period || "")}</td>
+    <td class="r">${AIDA.usd(c.claim_usd)}</td><td class="r">${c.agreed_usd ? AIDA.usd(c.agreed_usd) : ""}</td><td class="r" style="color:var(--green)">${c.recovered_usd ? AIDA.usd(c.recovered_usd) : ""}</td>
+    <td>${AIDA.statusPill(c.status)}</td>
+    <td><select data-id="${c.id}" aria-label="Update claim ${c.id}" style="width:auto; padding:6px 10px">
+      <option value="">Change…</option>${["ACKNOWLEDGED", "AGREED", "RECOVERED", "DISPUTED", "CLOSED"].filter((x) => x !== c.status).map((x) => `<option>${x}</option>`).join("")}</select></td></tr>`).join("")
+    : `<tr><td colspan="9" class="note">Nothing raised with a principal yet.</td></tr>`;
+  document.querySelectorAll("select[data-id]").forEach((sel) => sel.onchange = async () => {
+    if (!sel.value) return;
+    let who = AIDA.who() || prompt("Your name");
+    if (!who) { sel.value = ""; return; }
+    AIDA.setWho(who);
+    let rec = null;
+    if (sel.value === "RECOVERED") { const v = prompt("Amount recovered (USD) - blank = full claim"); rec = v ? parseFloat(v) : null; }
+    try { await AIDA.post("/api/claims/" + sel.dataset.id, { status: sel.value, who, recovered_usd: rec }); load(); }
+    catch (e) { alert(e.message); }
+  });
+
+  document.getElementById("jobRows").innerHTML = jobs.length ? jobs.map((j) => `<tr>
+    <td>${j.id}</td><td>${E((j.task || "").toLowerCase())}</td><td>${E(j.file_name)}</td><td class="note">${E(j.summary || "")}</td>
+    <td>${AIDA.statusPill(j.status)}</td><td class="note">${AIDA.when(j.created_at)}</td>
+    <td>${j.task === "COMMISSION" ? `<a href="commission.html?job=${j.id}">Open →</a>` : j.task === "TRACKING" ? `<a href="tracking.html?job=${j.id}">Open →</a>` : j.task === "CREW" ? `<a href="crew.html?job=${j.id}">Open →</a>` : ""}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="note">No jobs yet.</td></tr>`;
+}
+load().catch((e) => document.getElementById("tiles").innerHTML = `<div class="err">${E(e.message)}</div>`);
+</script>
+</body>
+</html>

@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commission check · AIDA HandsOff</title>
+<link rel="stylesheet" href="aida.css">
+<style>
+  .flist { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .frow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(var(--ink),.04); border: 1px solid rgba(var(--ink),.08); }
+  .frow .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .x { all: unset; cursor: pointer; padding: 2px 8px; border-radius: 8px; color: var(--muted); } .x:hover { color: var(--fg); background: rgba(var(--ink),.08); }
+  .pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .pairbox { padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(var(--ink),.1); font-size: 13px; }
+  .pairbox.ok { border-color: rgba(61,255,168,.45); background: rgba(61,255,168,.05); }
+  .allgood { display: flex; align-items: center; gap: 18px; }
+  .allgood .ic { width: 64px; height: 64px; flex: none; border-radius: 22px; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, rgba(61,255,168,.22), rgba(0,212,255,.12)); border: 1px solid rgba(61,255,168,.4); }
+  .dir { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; }
+  .kv span:nth-child(odd) { color: var(--muted2); }
+  .neg { color: var(--red); } .pos { color: var(--green); }
+</style>
+</head>
+<body>
+<div class="glow" aria-hidden="true"></div>
+<div class="shell">
+  <nav class="side" id="nav" aria-label="Main"></nav>
+  <main>
+    <div class="wrap">
+      <header class="page rise">
+        <div>
+          <h1>Commission check</h1>
+          <p id="sub">Logix commission report vs the COSCO principal freight charge list. OFT freight only, BL by BL, import and export.</p>
+        </div>
+        <div id="headActions"></div>
+      </header>
+
+      <!-- 1. upload -->
+      <section id="upload" class="card rise">
+        <label class="drop" id="drop" style="min-height:190px">
+          <input type="file" id="fileIn" multiple accept=".pdf,.xlsx,.xls,.xlsm,.csv" aria-label="Commission files">
+          <span class="t">Drop the files for one voyage here</span>
+          <span class="s">Logix commission report (PDF) and COSCO freight charge list (Excel) - import, export or both, all at once.<br>
+            AIDA works out which file is which from what is inside.</span>
+        </label>
+        <div class="flist" id="flist"></div>
+        <div class="pairs" id="pairs"></div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-top:16px">
+          <span class="note" id="demoLinks"></span>
+          <button class="btn primary" id="go" disabled>Compare</button>
+        </div>
+        <div id="upErr" class="err hidden" style="margin-top:14px"></div>
+      </section>
+
+      <!-- 2. working -->
+      <section id="working" class="card hidden"><div class="steps" id="steps"></div></section>
+
+      <!-- 3. result -->
+      <div id="result" class="hidden" style="display:flex; flex-direction:column; gap:20px"></div>
+    </div>
+  </main>
+</div>
+
+<script src="aida.js"></script>
+<script>
+AIDA.nav("commission");
+const $ = (id) => document.getElementById(id);
+const E = AIDA.esc;
+let files = [], kinds = {}, job = null, fType = "ALL", fDir = "ALL", aiOn = false;
+AIDA.api("/api/status").then((s) => { aiOn = s.ai.configured; drawFiles(); }).catch(() => {});
+
+const TYPE = {
+  FREIGHT_DIFF: ["Freight differs", "p-red"], MISSING_IN_LOGIX: ["Missing in Logix", "p-red"],
+  MISSING_IN_PRINCIPAL: ["Missing in principal", "p-red"], NO_OFT: ["No OFT", "p-amber"],
+  RATE_ODD: ["Unusual rate", "p-amber"], CONTAINER_DIFF: ["Containers differ", "p-cyan"], CURRENCY: ["Not USD", "p-grey"],
+};
+const KIND = { LOGIX: ["Logix report", "p-cyan"], PRINCIPAL: ["COSCO freight list", "p-violet"], UNKNOWN: ["Unknown layout", "p-grey"] };
+
+// ------------------------------------------------------------------ files
+function addFiles(list) {
+  for (const f of list) if (!files.some((x) => x.name === f.name)) files.push(f);
+  classify();
+}
+async function classify() {
+  showUpErr("");
+  drawFiles();
+  if (!files.length) return;
+  const fd = new FormData();
+  files.forEach((f) => fd.append("files", f));
+  try {
+    const out = await AIDA.api("/api/commission/classify", { method: "POST", body: fd });
+    kinds = {}; out.forEach((k) => kinds[k.file] = k);
+  } catch (e) { showUpErr(e.message); }
+  drawFiles();
+}
+function drawFiles() {
+  $("flist").innerHTML = files.map((f, i) => {
+    const k = kinds[f.name.replace(/[^A-Za-z0-9._\- ]/g, "")];
+    const pill = k && k.kind === "UNKNOWN" ? (aiOn ? `<span class="pill p-violet">✦ Claude will identify and read it</span>` : `<span class="pill p-grey">Unknown layout - not used (Claude not connected)</span>`)
+      : k ? `<span class="pill ${KIND[k.kind][1]}">${KIND[k.kind][0]}</span>${k.direction ? `<span class="pill p-grey">${k.direction.toLowerCase()}</span>` : ""}`
+      : `<span class="pill p-grey">checking…</span>`;
+    return `<div class="frow"><span class="n">${E(f.name)}</span>${pill}<button class="x" data-i="${i}" aria-label="Remove ${E(f.name)}">✕</button></div>`;
+  }).join("");
+  $("flist").querySelectorAll(".x").forEach((b) => b.onclick = (e) => { e.preventDefault(); files.splice(+b.dataset.i, 1); classify(); });
+  const has = (kind, dir) => Object.values(kinds).some((k) => k.kind === kind && k.direction === dir);
+  const ready = ["IMPORT", "EXPORT"].filter((d) => has("LOGIX", d) && has("PRINCIPAL", d));
+  const unknown = Object.values(kinds).filter((k) => k.kind === "UNKNOWN").length;
+  $("pairs").innerHTML = files.length ? ["IMPORT", "EXPORT"].map((d) => {
+    const l = has("LOGIX", d), p = has("PRINCIPAL", d), ok = l && p;
+    const aiMay = !ok && aiOn && unknown && (l || p);
+    return `<div class="pairbox ${ok ? "ok" : ""}"><b>${d.charAt(0) + d.slice(1).toLowerCase()}</b> &nbsp;
+      ${ok ? '<span class="pos">ready to compare</span>' : aiMay ? '<span style="color:var(--violet)">✦ Claude will check the unknown file</span>' : l || p ? `<span class="neg">needs the ${l ? "COSCO freight list" : "Logix report"}</span>` : '<span class="note">not uploaded</span>'}</div>`;
+  }).join("") : "";
+  $("go").disabled = !(ready.length || (aiOn && unknown && files.length >= 2));
+}
+$("fileIn").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+const drop = $("drop");
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); });
+function showUpErr(m) { $("upErr").textContent = m; $("upErr").classList.toggle("hidden", !m); }
+
+// demo sets from data/demo (local only)
+AIDA.api("/api/demo").then((d) => {
+  const links = [];
+  if (d.real && d.real.length) links.push(`<a href="#" data-set="real">NORTHERN PRACTISE 051E as received</a>`);
+  if (d.demo && d.demo.some((n) => n.includes("DEMO"))) links.push(`<a href="#" data-set="demo">same voyage with planted differences</a>`);
+  if (d.ai && d.ai.length > 1) links.push(`<a href="#" data-set="ai">✦ freight list in a new layout (Claude reads it)</a>`);
+  if (!links.length) return;
+  $("demoLinks").innerHTML = "Demo: " + links.join(" · ");
+  $("demoLinks").querySelectorAll("a").forEach((a) => a.onclick = async (e) => {
+    e.preventDefault();
+    files = [];
+    for (const n of d[a.dataset.set]) {
+      const r = await fetch("/api/demo/" + n.split("/").map(encodeURIComponent).join("/"));
+      files.push(new File([await r.blob()], n.split("/").pop()));
+    }
+    classify();
+  });
+}).catch(() => {});
+
+// ------------------------------------------------------------------ run
+const STEPS = ["Sorting the files (Logix / COSCO, import / export) - Claude reads unknown layouts", "Reading the Logix commission reports", "Reading the COSCO freight charge lists (OFT)",
+  "Matching BLs (COAU/COSU prefix removed)", "Finding patterns", "Drafting the e-mail"];
+function steps(i) { $("steps").innerHTML = STEPS.map((s, j) => `<div class="step ${j < i ? "done" : j === i ? "on" : ""}"><i></i>${s}</div>`).join(""); }
+$("go").onclick = async () => {
+  showUpErr("");
+  const fd = new FormData();
+  files.forEach((f) => fd.append("files", f));
+  fd.append("who", AIDA.who() || "user");
+  $("upload").classList.add("hidden"); $("working").classList.remove("hidden");
+  let i = 0; steps(0);
+  const slow = aiOn ? 3500 : 500;
+  const timer = setInterval(() => { if (i < STEPS.length - 1) steps(++i); }, slow);
+  try {
+    job = await AIDA.api("/api/commission", { method: "POST", body: fd });
+    clearInterval(timer); steps(STEPS.length);
+    history.replaceState(null, "", "?job=" + job.id);
+    setTimeout(render, 300);
+  } catch (e) {
+    clearInterval(timer);
+    $("working").classList.add("hidden"); $("upload").classList.remove("hidden");
+    showUpErr(e.message);
+  }
+};
+
+// ------------------------------------------------------------------ result
+const readBy = (b) => b === "ai" ? '<span class="pill p-violet">✦ read by Claude</span>' : '<span class="pill p-grey">read by rules</span>';
+const sign = (v) => v == null ? "–" : `<span class="${v < 0 ? "neg" : v > 0 ? "pos" : ""}">${v > 0 ? "+" : ""}${AIDA.usd(v)}</span>`;
+function render() {
+  const r = job.result;
+  $("upload").classList.add("hidden"); $("working").classList.add("hidden");
+  const out = $("result"); out.classList.remove("hidden");
+  if (job.status === "FAILED" || !r) { out.innerHTML = `<div class="err">${E(job.error || "This job failed.")}</div>`; return; }
+  const t = r.totals, ins = r.insight || {};
+  $("sub").innerHTML = `<b>${E(r.vessel || "")} ${E(r.voyage || "")}</b> · ${r.sections.map((s) => s.direction.toLowerCase()).join(" + ")} · job #${job.id} &nbsp; ${AIDA.statusPill(job.status)}`;
+  $("headActions").innerHTML = `<a class="btn ghost" href="commission.html">New check</a>`;
+  const allDiffs = r.sections.flatMap((s) => s.differences.map((d) => ({ ...d, direction: s.direction })));
+  const shown = allDiffs.filter((d) => (fType === "ALL" || d.type === fType) && (fDir === "ALL" || d.direction === fDir));
+  const counts = {}; allDiffs.forEach((d) => counts[d.type] = (counts[d.type] || 0) + 1);
+
+  out.innerHTML = `
+    ${(r.read_checks || []).map((c) => `<div class="err">${E(c)}</div>`).join("")}
+    ${(r.files || []).filter((f) => f.read_by === "ai").map((f) => `<section class="card insight rise"><span class="spark">✦ Claude read a layout AIDA did not know</span>
+      <div style="margin-top:6px"><b>${E(f.file)}</b> → ${f.kind === "UNKNOWN" ? "not a commission report or freight list" : (f.kind === "LOGIX" ? "Logix-type commission report" : "principal freight list") + ", " + E((f.direction || "").toLowerCase())}</div>
+      <div class="note" style="margin-top:4px">${E(f.how || "")} Numbers read by Claude are checked against the printed total and against the other file - review before approving.</div></section>`).join("")}
+    ${(r.unpaired || []).length ? `<div class="note">Not used: ${r.unpaired.map((f) => E(f.file) + (f.kind !== "UNKNOWN" ? ` (${f.kind.toLowerCase()} ${(f.direction || "").toLowerCase()} - no matching file)` : " (not a commission report or freight list)")).join(", ")}</div>` : ""}
+
+    <section class="grid tiles rise">
+      <div class="card tile ${t.differences ? "" : "hero"}"><div class="label">BLs agreeing</div><div class="num">${t.matched} / ${t.logix_bls}</div><div class="sub">principal list: ${t.principal_bls} BLs</div></div>
+      <div class="card tile"><div class="label">Logix TOT FREIGHT</div><div class="num">${AIDA.usd(t.logix_freight)}</div><div class="sub">USD</div></div>
+      <div class="card tile"><div class="label">COSCO OFT</div><div class="num">${AIDA.usd(t.principal_oft)}</div><div class="sub">USD, difference ${sign(Math.round((t.principal_oft - t.logix_freight) * 100) / 100)}</div></div>
+      <div class="card tile"><div class="label">AGN commission</div><div class="num">${AIDA.usd(t.logix_agn)}</div><div class="sub">USD per Logix · PRN ${AIDA.usd(t.logix_prn)}</div></div>
+      ${t.differences ? `<div class="card tile hero"><div class="label">Commission affected</div><div class="num">${AIDA.usd(t.commission_to_recover + t.commission_at_risk)}</div>
+        <div class="sub">USD · to recover ${AIDA.usd(t.commission_to_recover)} · at risk ${AIDA.usd(t.commission_at_risk)}</div></div>` : ""}
+    </section>
+
+    ${t.differences ? `
+    <section class="card insight rise" style="animation-delay:.05s">
+      <span class="spark">${ins.by === "ai" ? "✦ AIDA insight · written by Claude" : "AIDA insight · from rules"}</span>
+      <div class="head">${E(ins.headline)}</div>
+      <div style="color:var(--fg2); line-height:1.6">${E(ins.explanation)}</div>
+      ${(ins.next_steps || []).length ? `<ol>${ins.next_steps.map((s) => `<li>${E(s)}</li>`).join("")}</ol>` : ""}
+    </section>` : `
+    <section class="card rise allgood">
+      <div class="ic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2.2" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+      <div><div style="font:600 20px 'Space Grotesk',sans-serif">Everything agrees</div>
+        <div style="color:var(--fg2); margin-top:4px; line-height:1.55">${E(ins.headline)}</div></div>
+    </section>`}
+
+    <section class="dir rise" style="animation-delay:.08s">
+      ${r.sections.map((s) => `<div class="card"><h2>${s.direction.charAt(0) + s.direction.slice(1).toLowerCase()} <span class="pill ${s.differences.length ? "p-amber" : "p-green"}" style="vertical-align:middle">${s.differences.length ? s.differences.length + " differences" : "all agree"}</span></h2>
+        <div class="kv">
+          <span>BLs agreeing</span><span>${s.totals.matched} of ${s.totals.logix_bls} (principal ${s.totals.principal_bls})</span>
+          <span>TOT FREIGHT / OFT</span><span>${AIDA.usd(s.totals.logix_freight)} / ${AIDA.usd(s.totals.principal_oft)} USD</span>
+          <span>AGN commission</span><span>${AIDA.usd(s.totals.logix_agn)} USD at ${s.totals.typical_agn_rate}%</span>
+          <span>${s.direction === "IMPORT" ? "ETA" : "ETD"} / COSCO sailing</span><span>${E(s.date || "–")} / ${E((s.principal_sailing || "–").slice(0, 10))}</span>
+          <span>Files</span><span class="note">${E(s.logix_file)} ${readBy(s.logix_read_by)}<br>${E(s.principal_file)} ${readBy(s.principal_read_by)}</span>
+          <span>Charge codes</span><span class="note">${Object.entries(s.principal_charge_codes).map(([k, n]) => k === "OFT" ? `<b style="color:var(--fg)">OFT ${n}</b>` : `${E(k)} ${n}`).join(" · ")} <br>only OFT is compared</span>
+        </div></div>`).join("")}
+    </section>
+
+    ${(r.patterns || []).length ? `<section class="card rise" style="animation-delay:.1s"><h2>Root causes</h2>
+      <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(320px,1fr))">
+      ${r.patterns.map((p) => `<div class="pattern ${p.severity}">
+        <div style="display:flex; justify-content:space-between; gap:10px; align-items:baseline">
+          <span class="ttl">${E(p.title)}</span><span class="amt" style="color:${p.commission_usd < 0 ? "var(--red)" : "var(--green)"}">${p.commission_usd ? "USD " + AIDA.usd(Math.abs(p.commission_usd)) : ""}</span></div>
+        <span class="d">${E(p.detail)}</span><span class="a">→ ${E(p.action)}</span></div>`).join("")}
+      </div></section>` : ""}
+
+    ${allDiffs.length ? `<section class="card rise" style="animation-delay:.15s">
+      <h2>Differences, BL by BL</h2>
+      <div class="chips">
+        ${[["ALL", "All", allDiffs.length], ...Object.keys(TYPE).filter((k) => counts[k]).map((k) => [k, TYPE[k][0], counts[k]])].map(([k, l, n]) =>
+          `<button class="chip ${fType === k ? "on" : ""}" data-t="${k}">${E(l)} <span style="opacity:.6">${n}</span></button>`).join("")}
+        ${r.sections.length > 1 ? ["ALL", ...r.sections.map((s) => s.direction)].map((d) => `<button class="chip ${fDir === d ? "on" : ""}" data-d="${d}">${d === "ALL" ? "Both" : d.toLowerCase()}</button>`).join("") : ""}
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Type</th><th>BL (Logix)</th>${r.sections.length > 1 ? "<th>Dir</th>" : ""}<th>Port</th><th class="r">TOT FREIGHT</th><th class="r">COSCO OFT</th><th class="r">Difference</th>
+          <th class="r">Commission</th><th>Containers 20/40/45<br>Logix · COSCO</th><th>Note</th></tr></thead>
+        <tbody>${shown.map((d) => `<tr>
+          <td><span class="pill ${TYPE[d.type][1]}">${TYPE[d.type][0]}</span></td>
+          <td class="mono">${E(d.bl_no)}</td>${r.sections.length > 1 ? `<td>${d.direction.slice(0, 3).toLowerCase()}</td>` : ""}
+          <td>${E(d.port || "")}</td>
+          <td class="r">${AIDA.usd(d.logix_freight)}</td><td class="r">${AIDA.usd(d.principal_oft)}</td>
+          <td class="r">${d.freight_diff ? sign(d.freight_diff) : ""}</td><td class="r">${d.commission_impact ? sign(d.commission_impact) : ""}</td>
+          <td class="mono">${E(d.logix_cntr || "–")} · ${E(d.principal_cntr || "–")}</td>
+          <td class="note">${E(d.note)}</td></tr>`).join("")}</tbody></table></div>
+    </section>` : ""}
+
+    ${decision(r)}`;
+
+  out.querySelectorAll(".chip[data-t]").forEach((b) => b.onclick = () => { fType = b.dataset.t; render(); });
+  out.querySelectorAll(".chip[data-d]").forEach((b) => b.onclick = () => { fDir = b.dataset.d; render(); });
+  wireDecision();
+}
+
+function decision(r) {
+  const e = r.email || {}, ready = job.status === "READY";
+  if (!ready) {
+    const c = (job.claims || [])[0];
+    return `<section class="card rise"><h2>${job.status === "APPROVED" ? "Approved" : E(job.status.charAt(0) + job.status.slice(1).toLowerCase())}</h2>
+      <p class="note">By <b>${E(job.decided_by)}</b> on ${AIDA.when(job.decided_at)}${job.decision_note ? " · " + E(job.decision_note) : ""}${e.edited_by_person ? " · e-mail edited before approval" : ""}</p>
+      ${c ? `<p>Follow-up #${c.id}: USD ${AIDA.usd(c.claim_usd)} commission affected ${AIDA.statusPill(c.status)} - track it on <a href="index.html#claims">Home</a>.</p>` : ""}
+      ${(job.output_names || []).length ? `<div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:8px">${job.output_names.map((n) =>
+        `<a class="btn ghost" href="/api/jobs/${job.id}/files/${encodeURIComponent(n)}">⬇ ${E(n)}</a>`).join("")}</div>
+        ${job.output_names.some((n) => n.endsWith(".eml")) ? `<p class="note">Open the .eml in Outlook - it opens as a draft with the BL list attached, ready to send from your mailbox.</p>` : ""}` : ""}
+    </section>
+    ${job.status === "APPROVED" && c ? replyCard(r, c) : ""}`;
+  }
+  return `${e.body ? `<section class="card rise">
+      <h2>E-mail to COSCO <span class="pill ${e.drafted_by === "ai" ? "p-violet" : "p-grey"}" style="margin-left:8px; vertical-align:middle">${e.drafted_by === "ai" ? "✦ drafted by Claude" : "drafted from template"}</span></h2>
+      <div class="grid" style="gap:12px">
+        <label class="f">Subject<input type="text" id="subj" value="${E(e.subject)}"></label>
+        <label class="f">Message (the BL list is attached as CSV)<textarea id="body">${E(e.body)}</textarea></label>
+      </div></section>` : ""}
+    <div class="bar">
+      <span style="font-weight:600">${e.body ? "Send to COSCO + file reconciliation" : "File reconciliation"}</span>
+      <input type="text" id="who" placeholder="Your name" value="${E(AIDA.who())}" style="max-width:180px" aria-label="Your name">
+      <input type="text" id="note" class="grow" placeholder="Note (optional)" aria-label="Note">
+      <button class="btn ghost" id="rej">Reject</button>
+      <button class="btn go" id="ok">Approve</button>
+    </div>
+    <div id="decErr" class="err hidden"></div>`;
+}
+
+// ------------------------------------------------------------------ COSCO's reply (Claude reads, a person applies)
+const DEC = { ACCEPTED: ["Accepted", "p-green"], REJECTED: ["Rejected", "p-red"], QUERY: ["Query / checking", "p-amber"], NOT_MENTIONED: ["Not mentioned", "p-grey"] };
+function replyCard(r, c) {
+  const rep = (r.replies || []).slice(-1)[0];
+  const p = rep && rep.proposal;
+  return `<section class="card rise" id="replyCard">
+    <h2>COSCO's reply <span class="pill p-violet" style="vertical-align:middle; margin-left:6px">✦ Claude reads it</span></h2>
+    ${!p ? `<p class="note">When COSCO answers, paste the reply or attach the .eml. Claude works out what COSCO said for each BL; AIDA works out the money; you apply it.</p>
+      <textarea id="replyText" placeholder="Paste COSCO's reply here" style="min-height:140px"></textarea>
+      <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:10px">
+        <input type="file" id="replyFile" accept=".eml,.txt" aria-label="Reply e-mail file" style="color:var(--muted)">
+        <span class="note" id="replyDemo"></span>
+        <span style="flex:1"></span>
+        <button class="btn primary" id="replyGo">Read reply</button>
+      </div>
+      <div id="replyErr" class="err hidden" style="margin-top:10px"></div>` : `
+      <div class="insight card" style="margin-bottom:14px"><span class="spark">${E(p.overall.replace("_", " ").toLowerCase())}</span>
+        <div class="head" style="font-size:16px">${E(p.summary)}</div>
+        ${p.payment_timing ? `<div class="note">Payment: ${E(p.payment_timing)}</div>` : ""}
+        ${(p.documents_requested || []).length ? `<div class="note">Documents requested: ${p.documents_requested.map(E).join("; ")}</div>` : ""}
+        ${(p.next_steps || []).length ? `<ol>${p.next_steps.map((x) => `<li>${E(x)}</li>`).join("")}</ol>` : ""}</div>
+      <div class="grid tiles" style="margin-bottom:14px">
+        <div class="card tile hero"><div class="label">Agreed by COSCO</div><div class="num">${AIDA.usd(p.accepted_usd)}</div><div class="sub">USD commission</div></div>
+        <div class="card tile"><div class="label">Still open</div><div class="num">${AIDA.usd(p.open_usd)}</div><div class="sub">USD - query or not mentioned</div></div>
+        <div class="card tile"><div class="label">Rejected</div><div class="num">${AIDA.usd(p.rejected_usd)}</div><div class="sub">USD</div></div>
+      </div>
+      <div class="scroll"><table><thead><tr><th>BL</th><th>Our issue</th><th>COSCO's answer</th><th>Reason</th><th class="r">Commission</th></tr></thead>
+        <tbody>${p.lines.map((l) => `<tr><td class="mono">${E(l.bl_no)}${l.matched ? "" : ' <span class="pill p-red">not raised</span>'}</td><td class="note">${E(l.issue || "")}</td>
+          <td><span class="pill ${DEC[l.decision][1]}">${DEC[l.decision][0]}</span></td><td class="note">${E(l.reason || "")}</td><td class="r">${AIDA.usd(l.commission_usd)}</td></tr>`).join("")}</tbody></table></div>
+      <label class="f" style="margin-top:14px">Suggested answer to COSCO (edit and send from Outlook)<textarea style="min-height:180px">${E(p.draft_response)}</textarea></label>
+      ${rep.applied ? `<p class="note" style="margin-top:10px">Applied by <b>${E(rep.applied_by)}</b>: follow-up set to ${AIDA.statusPill(rep.applied_status)}, agreed USD ${AIDA.usd(rep.applied_agreed_usd)}.</p>` : `
+      <div class="bar" style="margin-top:14px">
+        <span style="font-weight:600">Update follow-up #${c.id}</span>
+        <select id="repStatus" style="width:auto" aria-label="New status">${["ACKNOWLEDGED", "AGREED", "RECOVERED", "DISPUTED", "CLOSED"].map((x) => `<option ${x === p.suggested_status ? "selected" : ""}>${x}</option>`).join("")}</select>
+        <label class="note" style="display:flex; align-items:center; gap:6px">Agreed USD <input type="text" id="repAgreed" value="${p.suggested_agreed_usd}" style="width:90px"></label>
+        <input type="text" id="repWho" placeholder="Your name" value="${E(AIDA.who())}" style="max-width:160px" aria-label="Your name">
+        <button class="btn go" id="repApply">Apply</button>
+      </div><div id="replyErr" class="err hidden" style="margin-top:10px"></div>`}`}
+  </section>`;
+}
+function wireReply() {
+  const go = $("replyGo");
+  if (go) {
+    AIDA.api("/api/demo").then((d) => {
+      if (!(d.reply || []).length) return;
+      $("replyDemo").innerHTML = `Demo: <a href="#" id="replyDemoA">use COSCO's demo reply</a>`;
+      $("replyDemoA").onclick = async (e) => {
+        e.preventDefault();
+        const blob = await (await fetch("/api/demo/" + d.reply[0].split("/").map(encodeURIComponent).join("/"))).blob();
+        const dt = new DataTransfer(); dt.items.add(new File([blob], d.reply[0].split("/").pop())); $("replyFile").files = dt.files;
+      };
+    }).catch(() => {});
+    go.onclick = async () => {
+      const fd = new FormData();
+      fd.append("text", $("replyText").value); fd.append("who", AIDA.who() || "user");
+      if ($("replyFile").files[0]) fd.append("file", $("replyFile").files[0]);
+      go.disabled = true; go.textContent = "Claude is reading…";
+      try { job = await AIDA.api(`/api/jobs/${job.id}/reply`, { method: "POST", body: fd }); render(); $("replyCard").scrollIntoView({ behavior: "smooth" }); }
+      catch (e) { $("replyErr").textContent = e.message; $("replyErr").classList.remove("hidden"); go.disabled = false; go.textContent = "Read reply"; }
+    };
+  }
+  const ap = $("repApply");
+  if (ap) ap.onclick = async () => {
+    const who = $("repWho").value.trim();
+    if (!who) { $("replyErr").textContent = "Enter your name first."; $("replyErr").classList.remove("hidden"); return; }
+    AIDA.setWho(who);
+    try { job = await AIDA.post(`/api/jobs/${job.id}/reply/apply`, { who, status: $("repStatus").value, agreed_usd: parseFloat($("repAgreed").value) || 0 }); render(); $("replyCard").scrollIntoView({ behavior: "smooth" }); }
+    catch (e) { $("replyErr").textContent = e.message; $("replyErr").classList.remove("hidden"); }
+  };
+}
+
+function wireDecision() {
+  wireReply();
+  if (job.status !== "READY") return;
+  const send = async (what) => {
+    const who = $("who").value.trim();
+    if (!who) { $("decErr").textContent = "Enter your name first."; $("decErr").classList.remove("hidden"); $("who").focus(); return; }
+    AIDA.setWho(who);
+    const body = { who, note: $("note").value, subject: $("subj") ? $("subj").value : "", body: $("body") ? $("body").value : "" };
+    $("ok").disabled = $("rej").disabled = true;
+    try { job = await AIDA.post(`/api/jobs/${job.id}/${what}`, body); render(); window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }); }
+    catch (e) { $("decErr").textContent = e.message; $("decErr").classList.remove("hidden"); $("ok").disabled = $("rej").disabled = false; }
+  };
+  $("ok").onclick = () => send("approve");
+  $("rej").onclick = () => send("reject");
+}
+
+const qid = new URLSearchParams(location.search).get("job");
+if (qid) AIDA.api("/api/jobs/" + encodeURIComponent(qid)).then((j) => { job = j; render(); }).catch((e) => showUpErr(e.message));
+</script>
+</body>
+</html>

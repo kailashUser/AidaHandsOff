@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crew jobs · AIDA HandsOff</title>
+<link rel="stylesheet" href="aida.css">
+<style>
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .split { display: grid; grid-template-columns: minmax(300px, 0.8fr) 1.6fr; gap: 20px; align-items: start; }
+  @media (max-width: 1200px) { .two, .split { grid-template-columns: 1fr; } }
+  .mail { white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; line-height: 1.5;
+          max-height: 640px; overflow: auto; background: rgba(var(--ink),.03); border: 1px solid rgba(var(--ink),.08);
+          border-radius: 12px; padding: 14px; color: var(--fg2); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13.5px; }
+  .kv span:nth-child(odd) { color: var(--fg3, var(--fg2)); }
+  .kv input { padding: 5px 8px; }
+  table.crew td { vertical-align: top; padding: 6px 6px; }
+  table.crew input, table.crew select { width: 100%; min-width: 70px; padding: 5px 6px; font-size: 12.5px; }
+  table.crew td.nm input { min-width: 150px; }
+  tr.blk td { background: rgba(255,92,92,.07); } tr.wrn td { background: rgba(255,197,71,.06); }
+  .iss { font-size: 12px; margin-top: 4px; line-height: 1.4; }
+  .iss .BLOCK { color: var(--red); } .iss .WARN { color: var(--amber); } .iss .INFO { color: var(--cyan); }
+  .mb { border: 1px solid rgba(var(--ink),.1); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid rgba(var(--ink),.07); }
+  .privacy { padding: 10px 14px; border-radius: 12px; background: rgba(124,92,255,.08); border: 1px solid rgba(124,92,255,.3); font-size: 13px; }
+  textarea#rBody { min-height: 380px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  .svc { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 13.5px; }
+  .svc input[type=number] { width: 64px; padding: 5px 6px; }
+</style>
+</head>
+<body>
+<div class="glow" aria-hidden="true"></div>
+<div class="shell">
+  <nav class="side" id="nav" aria-label="Main"></nav>
+  <main>
+    <div class="wrap">
+      <header class="page rise">
+        <div>
+          <h1>Crew jobs</h1>
+          <p id="sub">Crew change e-mails from ship managers become a checked crew job with charges, ready for LogixNS. A person approves.</p>
+        </div>
+      </header>
+      <div class="privacy rise">🔒 <b>Personal data (PDPA):</b> passport, CDC numbers and dates are masked before Claude reads an e-mail; Excel crew lists are read on this machine only. Use synthetic crew data until the Digital team approves.</div>
+
+      <section id="input" class="card rise">
+        <div class="two">
+          <div class="mb">
+            <b>Crew mailbox (Microsoft 365)</b>
+            <div id="mbState" class="note">Checking…</div>
+            <div><button class="btn primary" id="mbCheck" disabled>Check mailbox</button></div>
+            <div id="mbList"></div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:12px">
+            <label class="drop" id="drop" style="min-height:110px">
+              <input type="file" id="fileIn" accept=".eml,.txt,.msg" aria-label="Crew e-mail file">
+              <span class="t">Drop a crew e-mail (.eml or .txt)</span>
+              <span class="s">Outlook: File &gt; Save As &gt; <b>Text Only (.txt)</b> · Outlook web / new Outlook: Download (.eml) · or paste the text below</span>
+              <span class="file" id="fname"></span>
+            </label>
+            <label class="f">…or paste the e-mail
+              <textarea id="paste" style="min-height:110px" placeholder="Paste the crew change e-mail here"></textarea></label>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap">
+              <span class="note" id="demoLinks"></span>
+              <button class="btn primary" id="go" disabled>Read e-mail</button>
+            </div>
+          </div>
+        </div>
+        <div id="err" class="err hidden" style="margin-top:14px"></div>
+      </section>
+
+      <section id="working" class="card hidden"><div class="steps" id="steps"></div></section>
+      <div id="result" class="hidden" style="display:flex; flex-direction:column; gap:20px"></div>
+    </div>
+  </main>
+</div>
+<script src="aida.js"></script>
+<script>
+AIDA.nav("crew");
+const $ = (id) => document.getElementById(id);
+const E = AIDA.esc;
+let file = null, job = null;
+const RANKS = [["MSTR","Master"],["CO","Chief Officer"],["2O","Second Officer"],["3O","Third Officer"],["CE","Chief Engineer"],
+  ["2E","Second Engineer"],["3E","Third Engineer"],["4E","Fourth Engineer"],["ETO","Electro-Technical Officer"],["BSN","Bosun"],
+  ["AB","Able Seaman"],["OS","Ordinary Seaman"],["OLR","Oiler"],["WPR","Wiper"],["FTR","Fitter"],["CCK","Chief Cook"],
+  ["MSM","Messman"],["DCDT","Deck Cadet"],["ECDT","Engine Cadet"]];
+function showErr(m) { $("err").textContent = m; $("err").classList.toggle("hidden", !m); }
+
+// ------------------------------------------------------------------ input: file / paste / mailbox
+function setFile(f) { file = f; $("fname").textContent = f ? "✓ " + f.name : ""; $("drop").classList.toggle("has", !!f); ready(); }
+function ready() { $("go").disabled = !(file || $("paste").value.trim()); }
+$("fileIn").addEventListener("change", (e) => setFile(e.target.files[0] || null));
+$("paste").addEventListener("input", ready);
+const drop = $("drop");
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]); });
+
+AIDA.api("/api/demo").then((d) => {
+  const c = d.crew || [];
+  if (!c.length) return;
+  $("demoLinks").innerHTML = "Try: " + c.map((n) => `<a href="#" data-n="${E(n)}">✦ ${E(n.split("/").pop().replace(".eml", ""))}</a>`).join(" · ");
+  $("demoLinks").querySelectorAll("a").forEach((a) => a.onclick = async (e) => {
+    e.preventDefault();
+    const n = a.dataset.n;
+    const blob = await (await fetch("/api/demo/" + n.split("/").map(encodeURIComponent).join("/"))).blob();
+    setFile(new File([blob], n.split("/").pop()));
+  });
+}).catch(() => {});
+
+let mail = [], showAll = false;
+AIDA.api("/api/mailbox").then((m) => {
+  if (m.configured) {
+    $("mbState").innerHTML = `Connected (read-only) to <b>${E(m.mailbox)}</b> · AIDA sorts new e-mails: rules first, Claude only when unsure`;
+  } else {
+    $("mbState").innerHTML = `<b>Demo inbox</b> (Microsoft 365 not set up - see <span class="mono">docs/IT-request-crew-mailbox.md</span>). Reads .eml files from <span class="mono">${E(m.demo_inbox || "")}</span>.`;
+  }
+  $("mbCheck").disabled = false;
+}).catch(() => {});
+
+const VERDICT = { CREW: ["✦ Crew request", "p-green"], UNSURE: ["Unsure", "p-amber"], NOT_CREW: ["Not crew", "p-grey"] };
+function mailList() {
+  const crew = mail.filter((m) => m.filter.verdict === "CREW"), other = mail.filter((m) => m.filter.verdict !== "CREW");
+  const shown = showAll ? [...crew, ...other] : crew;
+  const row = (m) => {
+    const f = m.filter, v = VERDICT[f.verdict] || VERDICT.UNSURE, k = mail.indexOf(m);
+    const why = f.by === "ai" ? `✦ Claude: ${E(f.ai_reason || "")}` : E((f.reasons || []).join(" · "));
+    return `<div class="msg"><div style="min-width:0"><span class="pill ${v[1]}">${v[0]}</span> <b>${E(m.subject)}</b><br>
+      <span class="note">${E(m.from_name || m.from || "")} · ${AIDA.when(m.received)}${m.attachments && m.attachments.length ? " · 📎 " + E(m.attachments.join(", ")) : ""}</span><br>
+      <span class="note" style="font-size:11.5px">${why}${f.by === "rules" ? " <i>(rules)</i>" : ""}</span></div>
+      <button class="btn ${f.verdict === "CREW" ? "primary" : "ghost"}" data-k="${k}">Read</button></div>`;
+  };
+  $("mbList").innerHTML = `<div class="note" style="margin:4px 0">${mail.length} new e-mail(s): <b>${crew.length} crew request(s)</b>, ${other.length} other
+      ${other.length ? `· <a href="#" id="mbAll">${showAll ? "hide" : "show"} the others</a>` : ""}</div>` +
+    (shown.length ? shown.map(row).join("") : `<div class="note">No crew requests among the new e-mails.</div>`);
+  if ($("mbAll")) $("mbAll").onclick = (e) => { e.preventDefault(); showAll = !showAll; mailList(); };
+  $("mbList").querySelectorAll("button[data-k]").forEach((b) => b.onclick = () => {
+    const m = mail[+b.dataset.k];
+    runJob(() => AIDA.post("/api/mailbox/read", { message_id: m.id, subject: m.subject, who: AIDA.who() || "user" }));
+  });
+}
+$("mbCheck").onclick = async () => {
+  $("mbCheck").disabled = true; $("mbList").innerHTML = '<span class="note">Reading and sorting the inbox…</span>'; showErr("");
+  try { mail = (await AIDA.post("/api/mailbox/check", {})).messages; mailList(); }
+  catch (e) { $("mbList").innerHTML = ""; showErr(e.message); }
+  $("mbCheck").disabled = false;
+};
+
+const STEPS = ["Reading the e-mail and attachments", "Masking personal data (passport, CDC, dates) before Claude",
+  "Claude reads the crew list and services", "Checking documents, ranks and duplicates", "Charges from the rate card", "Claude drafts the reply"];
+function steps(i) { $("steps").innerHTML = STEPS.map((s, j) => `<div class="step ${j < i ? "done" : j === i ? "on" : ""}"><i></i>${s}</div>`).join(""); }
+async function runJob(call) {
+  showErr("");
+  $("input").classList.add("hidden"); $("working").classList.remove("hidden");
+  let i = 0; steps(0);
+  const timer = setInterval(() => { if (i < STEPS.length - 1) steps(++i); }, 3500);
+  try {
+    job = await call();
+    clearInterval(timer); steps(STEPS.length);
+    history.replaceState(null, "", "?job=" + job.id);
+    setTimeout(render, 300);
+  } catch (e) { clearInterval(timer); $("working").classList.add("hidden"); $("input").classList.remove("hidden"); showErr(e.message); }
+}
+$("go").onclick = () => {
+  const fd = new FormData();
+  if (file) fd.append("file", file); else fd.append("text", $("paste").value);
+  fd.append("who", AIDA.who() || "user");
+  runJob(() => AIDA.api("/api/crew", { method: "POST", body: fd }));
+};
+
+// ------------------------------------------------------------------ result
+const dd = (iso) => iso ? new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "–";
+const issHtml = (list) => (list || []).map((i) => `<div class="iss"><b class="${i.level}">${i.level === "BLOCK" ? "Fix" : i.level === "WARN" ? "Check" : "Note"}:</b> ${E(i.text)}</div>`).join("");
+const FIELDS = [["name", "Name", "text"], ["rank_code", "Rank", "rank"], ["nationality", "Nationality", "text"], ["date_of_birth", "Born", "date"],
+  ["passport_no", "Passport", "text"], ["passport_expiry", "Pass. expiry", "date"], ["cdc_no", "CDC", "text"], ["cdc_expiry", "CDC expiry", "date"],
+  ["flight", "Flight", "text"], ["travel_date", "Travel", "date"]];
+
+function crewTable(r, dir, editable) {
+  const rows = r.request.crew.filter((c) => c.direction === dir);
+  if (!rows.length) return `<p class="note">None.</p>`;
+  return `<div class="scroll"><table class="crew"><thead><tr><th>#</th>${FIELDS.map((f) => `<th>${f[1]}</th>`).join("")}</tr></thead><tbody>
+    ${rows.map((c) => {
+      const iss = r.checks.crew[c.key] || [];
+      const cls = iss.some((i) => i.level === "BLOCK") ? "blk" : iss.some((i) => i.level === "WARN") ? "wrn" : "";
+      return `<tr class="${cls}"><td class="mono">${E(c.key)}</td>${FIELDS.map(([k, , t]) => {
+        if (!editable) return `<td>${t === "date" ? dd(c[k]) : E(k === "rank_code" ? (c.rank_name || c.rank || "") : c[k] || "")}</td>`;
+        if (t === "rank") return `<td><select data-key="${c.key}" data-f="rank_code"><option value="">${E(c.rank || "?")} ?</option>${RANKS.map(([code, n]) =>
+          `<option value="${code}" ${c.rank_code === code ? "selected" : ""}>${E(n)}</option>`).join("")}</select></td>`;
+        return `<td class="${k === "name" ? "nm" : ""}"><input type="${t === "date" ? "date" : "text"}" data-key="${c.key}" data-f="${k}" value="${E(c[k] || "")}"></td>`;
+      }).join("")}</tr>${iss.length ? `<tr class="${cls}"><td></td><td colspan="${FIELDS.length}">${issHtml(iss)}</td></tr>` : ""}`;
+    }).join("")}</tbody></table></div>`;
+}
+
+function render() {
+  const r = job.result, q = r.request, s = q.services || {}, editable = job.status === "READY";
+  $("input").classList.add("hidden"); $("working").classList.add("hidden"); $("result").classList.remove("hidden");
+  $("sub").innerHTML = `${E(job.file_name)} · job #${job.id} · via ${E(job.source)} &nbsp;${AIDA.statusPill(job.status)}`;
+  const on = q.crew.filter((c) => c.direction === "ON").length, off = q.crew.length - on, ck = r.checks;
+  const rc = r.read_check || {};
+  $("result").innerHTML = `
+    <section class="grid tiles rise">
+      <div class="card tile"><div class="label">Vessel</div><div class="num" style="font-size:22px">${E(q.vessel || "?")}</div><div class="sub">${E(q.port || "")}${q.port_code ? " · " + E(q.port_code) : ""} · ETA ${dd(q.eta)}</div></div>
+      <div class="card tile"><div class="label">Crew</div><div class="num">${on} / ${off}</div><div class="sub">joining / leaving</div></div>
+      <div class="card tile"><div class="label">To fix / to check</div><div class="num"><span class="${ck.block ? "neg" : ""}">${ck.block}</span> / ${ck.warn}</div><div class="sub">${ck.block ? "blocked until fixed or explained" : "no blockers"}</div></div>
+      <div class="card tile"><div class="label">Estimate</div><div class="num">${AIDA.usd(r.total_usd)}</div><div class="sub">USD · ${r.charges.length} charge lines (rate card)</div></div>
+    </section>
+
+    <div class="privacy rise">🔒 ${r.privacy.map(E).join(" · ")}${rc.passports_in_email != null ? ` · <b>Read check:</b> ${rc.passports_matched}/${rc.passports_in_email} passports matched to one crew member${rc.ok ? " ✓" : " - <span class='neg'>check the crew list</span>"}` : ""}
+      · read by ${r.read_by === "ai" ? "✦ Claude (masked text)" : E(r.read_by)}</div>
+
+    <div class="split">
+      <section class="card rise"><h2>Original e-mail</h2>
+        <p class="note" style="margin-top:-6px">From <b>${E(r.email.from_name || "")}</b> ${E(r.email.from || "")}<br>${E(r.email.subject)}${r.attachments.length ? "<br>📎 " + r.attachments.map(E).join(", ") : ""}</p>
+        <div class="mail">${E(r.email.text)}</div></section>
+
+      <div style="display:flex; flex-direction:column; gap:20px">
+        <section class="card rise"><h2>Job</h2>
+          <div class="kv">
+            ${[["vessel", "Vessel"], ["imo", "IMO"], ["port", "Port"], ["eta", "ETA", "date"], ["etd", "ETD", "date"], ["principal", "Principal"], ["principal_ref", "Their ref"]].map(([k, l, t]) =>
+              `<span>${l}</span><span>${editable ? `<input type="${t === "date" ? "date" : "text"}" data-h="${k}" value="${E(q[k] || "")}">` : (t === "date" ? dd(q[k]) : E(q[k] || "–"))}</span>`).join("")}
+          </div>
+          ${ck.job.length ? `<div style="margin-top:10px">${issHtml(ck.job)}</div>` : ""}
+          <h2 style="margin-top:16px; font-size:15px">Services requested</h2>
+          <div class="svc">
+            <label><input type="checkbox" data-s="immigration" ${s.immigration ? "checked" : ""} ${editable ? "" : "disabled"}> Immigration</label>
+            <label>Hotel nights joining <input type="number" min="0" data-s="hotel_nights_on" value="${s.hotel_nights_on || 0}" ${editable ? "" : "disabled"}></label>
+            <label>leaving <input type="number" min="0" data-s="hotel_nights_off" value="${s.hotel_nights_off || 0}" ${editable ? "" : "disabled"}></label>
+            <label><input type="checkbox" data-s="airport_transfer" ${s.airport_transfer ? "checked" : ""} ${editable ? "" : "disabled"}> Airport transfers</label>
+            <label>Launch trips <input type="number" min="0" data-s="launch_trips" value="${s.launch_trips || 0}" ${editable ? "" : "disabled"}></label>
+          </div>
+        </section>
+
+        <section class="card rise"><h2>Joining (sign on) <span class="note" style="font-weight:400">→ SMJobPassengerDetails</span></h2>${crewTable(r, "ON", editable)}
+          <h2 style="margin-top:18px">Leaving (sign off)</h2>${crewTable(r, "OFF", editable)}
+          ${editable ? `<div style="margin-top:12px; display:flex; gap:10px; align-items:center"><button class="btn" id="recheck">Re-check after edits</button><span class="note">Rules run again on your changes - no AI.</span></div>` : ""}
+        </section>
+
+        <section class="card rise"><h2>Charges <span class="note" style="font-weight:400">→ SMJobCosting · from the rate card, calculated by rules</span></h2>
+          <table><thead><tr><th>Code</th><th>Charge</th><th>Basis</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">USD</th></tr></thead><tbody>
+          ${r.charges.map((l) => `<tr><td class="mono">${E(l.code)}</td><td>${E(l.description)}<br><span class="note">${E(l.why)}</span></td><td class="note">${E(l.basis)}</td>
+            <td class="r">${l.qty}</td><td class="r">${AIDA.usd(l.rate)}</td><td class="r"><b>${AIDA.usd(l.amount)}</b></td></tr>`).join("")}
+          <tr><td colspan="5"><b>Total</b></td><td class="r"><b>${AIDA.usd(r.total_usd)}</b></td></tr></tbody></table>
+        </section>
+      </div>
+    </div>
+
+    <section class="card rise"><h2>Reply to the ship manager <span class="pill ${r.reply.by === "ai" ? "p-violet" : "p-grey"}" style="vertical-align:middle; margin-left:6px">${r.reply.by === "ai" ? "✦ drafted by Claude" : "from template"}</span></h2>
+      <p class="note" style="margin-top:-6px">Claude saw crew only as [CREW_ON2] - real names and the rules-calculated estimate were filled in on this machine. ${editable ? "Edit freely; saved as an Outlook draft on approval." : ""}</p>
+      <input type="text" id="rSubj" value="${E(r.reply.final_subject || r.reply.subject)}" ${editable ? "" : "readonly"} style="margin-bottom:10px">
+      <textarea id="rBody" ${editable ? "" : "readonly"}>${E(r.reply.final_body || r.reply.filled || "")}</textarea>
+    </section>
+    ${decision(r)}`;
+  wire();
+}
+
+function collect() {
+  const q = JSON.parse(JSON.stringify(job.result.request));
+  document.querySelectorAll("[data-h]").forEach((el) => { q[el.dataset.h] = el.value || null; });
+  document.querySelectorAll("[data-key]").forEach((el) => {
+    const c = q.crew.find((x) => x.key === el.dataset.key);
+    if (!c) return;
+    c[el.dataset.f] = el.value || null;
+    if (el.dataset.f === "rank_code") { const rk = RANKS.find((x) => x[0] === el.value); if (rk) c.rank = rk[1]; }
+  });
+  q.services = q.services || {};
+  document.querySelectorAll("[data-s]").forEach((el) => { q.services[el.dataset.s] = el.type === "checkbox" ? el.checked : +el.value || 0; });
+  return q;
+}
+
+function decision(r) {
+  if (job.status !== "READY") {
+    return `<section class="card rise"><h2>${job.status === "APPROVED" ? "Approved - LogixNS upload ready" : E(job.status)}</h2>
+      <p class="note">By <b>${E(job.decided_by)}</b> on ${AIDA.when(job.decided_at)}${job.decision_note ? " · " + E(job.decision_note) : ""}. Load the upload file into the LogixNS <b>test</b> database; the reply is an Outlook draft.</p>
+      <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:8px">${(job.output_names || []).map((n) =>
+        `<a class="btn ghost" href="/api/jobs/${job.id}/files/${encodeURIComponent(n)}">⬇ ${E(n)}</a>`).join("")}</div></section>`;
+  }
+  const blk = r.checks.block;
+  return `<div class="bar">
+      <span class="note" style="max-width:340px">${blk ? `<b class="neg">${blk} blocked</b> - fix it, or write a note why the job can be created anyway.` : "Creates SMJobHeader + crew + charges as an upload file for the LogixNS test DB, and the reply draft."}</span>
+      <input type="text" id="who" placeholder="Your name" value="${E(AIDA.who())}" style="max-width:170px" aria-label="Your name">
+      <input type="text" id="note" class="grow" placeholder="${blk ? "Note (required while blocked)" : "Note (optional)"}" aria-label="Note">
+      <button class="btn ghost" id="rej">Reject</button>
+      <button class="btn go" id="ok">Approve</button>
+    </div><div id="decErr" class="err hidden"></div>`;
+}
+
+function wire() {
+  if (job.status !== "READY") return;
+  const fail = (m) => { $("decErr").textContent = m; $("decErr").classList.remove("hidden"); };
+  $("recheck").onclick = async () => {
+    $("recheck").disabled = true;
+    try {
+      const body = $("rBody").value, edited = body !== job.result.reply.filled;
+      job = await AIDA.post(`/api/crew/${job.id}/recheck`, { request: collect(), who: AIDA.who() || "user" });
+      render();
+      if (edited) { $("rBody").value = body; }
+    } catch (e) { fail(e.message); $("recheck").disabled = false; }
+  };
+  const send = async (what) => {
+    const who = $("who").value.trim();
+    if (!who) return fail("Enter your name first.");
+    AIDA.setWho(who);
+    $("ok").disabled = $("rej").disabled = true;
+    try {
+      job = await AIDA.post(`/api/jobs/${job.id}/${what}`, { who, note: $("note").value, subject: $("rSubj").value, body: $("rBody").value });
+      render(); window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+    } catch (e) { fail(e.message); $("ok").disabled = $("rej").disabled = false; }
+  };
+  $("ok").onclick = () => send("approve");
+  $("rej").onclick = () => send("reject");
+}
+
+const qid = new URLSearchParams(location.search).get("job");
+if (qid) AIDA.api("/api/jobs/" + encodeURIComponent(qid)).then((j) => { job = j; render(); }).catch((e) => showErr(e.message));
+</script>
+</body>
+</html>

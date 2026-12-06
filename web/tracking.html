@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shipment tracking · AIDA HandsOff</title>
+<link rel="stylesheet" href="aida.css">
+<style>
+  .demo-banner { padding: 10px 14px; border-radius: 12px; background: rgba(255,197,71,.12); border: 1px solid rgba(255,197,71,.4); color: var(--amber); font-size: 13px; }
+  .live-banner { padding: 10px 14px; border-radius: 12px; background: rgba(52,211,153,.10); border: 1px solid rgba(52,211,153,.4); color: var(--green); font-size: 13px; }
+  .prog { width: 90px; height: 6px; border-radius: 99px; background: rgba(var(--ink),.08); overflow: hidden; margin-top: 6px; }
+  .prog span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #7C5CFF, var(--cyan)); }
+  .teams { border-radius: 14px; background: #1f1f2b; border: 1px solid rgba(var(--ink),.12); padding: 16px 18px; font-family: "Segoe UI", Inter, sans-serif; }
+  .teams .t1 { font-size: 17px; font-weight: 700; } .teams .warn { color: #f8d22a; font-weight: 600; font-size: 13px; margin-top: 4px; }
+  .teams .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 10px 0; font-size: 13px; }
+  .teams .facts span:nth-child(odd) { font-weight: 600; }
+  .teams p { margin: 6px 0; font-size: 13px; line-height: 1.45; }
+  .notice { border: 1px solid rgba(var(--ink),.1); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .notice textarea { min-height: 170px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 1100px) { .two { grid-template-columns: 1fr; } }
+  .daysel { display: flex; gap: 6px; align-items: center; }
+</style>
+</head>
+<body>
+<div class="glow" aria-hidden="true"></div>
+<div class="shell">
+  <nav class="side" id="nav" aria-label="Main"></nav>
+  <main>
+    <div class="wrap">
+      <header class="page rise">
+        <div>
+          <h1>Shipment tracking</h1>
+          <p id="sub">Upload shipment numbers or paste a customer's e-mail. AIDA finds every container, BL and AWB, checks where it is, and flags what changed.</p>
+        </div>
+        <div id="headActions"></div>
+      </header>
+      <div id="demoBanner" class="demo-banner hidden">DEMO DATA - simulated tracking, not live carrier data (live tracking uses only official tracking APIs: no website scraping).</div>
+      <div id="liveBanner" class="live-banner hidden"></div>
+
+      <section id="input" class="card rise">
+        <div class="two">
+          <label class="drop" id="drop" style="min-height:200px">
+            <input type="file" id="fileIn" accept=".xlsx,.xls,.xlsm,.csv,.pdf,.txt,.eml" aria-label="Shipment file">
+            <span class="t">Drop a shipment list or an e-mail</span>
+            <span class="s">Excel / CSV with container, BL or AWB numbers (any columns),<br>or a customer's e-mail (.eml) - Claude reads free text</span>
+            <span class="file" id="fname"></span>
+          </label>
+          <label class="f">…or paste numbers or an e-mail
+            <textarea id="paste" style="min-height:200px" placeholder="e.g.  Hi, where are COSU1234567 and CBHU7654321? We need them by 12 Dec."></textarea></label>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-top:16px">
+          <span class="note" id="demoLinks"></span>
+          <div style="display:flex; gap:12px; align-items:center">
+            <label class="daysel note hidden" id="srcWrap">Data
+              <select id="src" style="width:auto; padding:7px 10px">
+                <option value="live">Live - SafeCube API</option><option value="demo">Demo data</option></select></label>
+            <label class="daysel note hidden" id="dayWrap">Demo clock
+              <select id="day" style="width:auto; padding:7px 10px">
+                <option value="0">Today</option><option value="1">Tomorrow</option><option value="2">Day after</option></select></label>
+            <button class="btn primary" id="go" disabled>Track</button>
+          </div>
+        </div>
+        <div id="err" class="err hidden" style="margin-top:14px"></div>
+      </section>
+
+      <section id="working" class="card hidden"><div class="steps" id="steps"></div></section>
+      <div id="result" class="hidden" style="display:flex; flex-direction:column; gap:20px"></div>
+    </div>
+  </main>
+</div>
+<script src="aida.js"></script>
+<script>
+AIDA.nav("tracking");
+const $ = (id) => document.getElementById(id);
+const E = AIDA.esc;
+let file = null, job = null, status = null, filter = "ALL";
+const FLAG = { NOT_FOUND: ["Not found", "p-red"], DELAYED: ["Delayed", "p-red"], ETA_CHANGED: ["ETA changed", "p-amber"],
+  NO_UPDATE: ["No update", "p-amber"], ARRIVED: ["Arrived", "p-green"], STATUS_CHANGED: ["Moved on", "p-cyan"] };
+
+let credits = null;
+function srcView() {
+  if (job) return;   // a result is on screen: its own banner says where its data came from
+  const live = status && status.tracking_live && $("src").value === "live";
+  $("demoBanner").classList.toggle("hidden", live);
+  $("dayWrap").classList.toggle("hidden", live);
+  $("liveBanner").classList.toggle("hidden", !live);
+  if (live) $("liveBanner").innerHTML = `<b>LIVE</b> · official SafeCube tracking API (180+ carriers)` +
+    (credits && credits.credits != null ? ` · <b>${credits.credits}</b> of ${credits.initial} trial credits left, valid to ${E(credits.valid_to || "")} · 1 credit per new shipment, re-checks free` : "");
+}
+AIDA.api("/api/status").then((s) => {
+  status = s;
+  if (s.tracking_live) {
+    $("srcWrap").classList.remove("hidden");
+    AIDA.api("/api/tracking/credits").then((c) => { credits = c; srcView(); }).catch(() => {});
+  }
+  srcView();
+}).catch(() => {});
+$("src").addEventListener("change", srcView);
+
+// ------------------------------------------------------------------ input
+function setFile(f) { file = f; $("fname").textContent = f ? "✓ " + f.name : ""; $("drop").classList.toggle("has", !!f); ready(); }
+function ready() { $("go").disabled = !(file || $("paste").value.trim()); }
+$("fileIn").addEventListener("change", (e) => setFile(e.target.files[0] || null));
+$("paste").addEventListener("input", ready);
+const drop = $("drop");
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]); });
+function showErr(m) { $("err").textContent = m; $("err").classList.toggle("hidden", !m); }
+
+AIDA.api("/api/demo").then((d) => {
+  const t = d.tracking || [];
+  if (!t.length) return;
+  const tpl = t.find((n) => n.endsWith("upload template.xlsx"));
+  const sheet = t.find((n) => n.endsWith("Shipments to track.xlsx")), mail = t.find((n) => n.endsWith(".eml"));
+  $("demoLinks").innerHTML = (tpl ? `<button type="button" id="dlTpl" class="btn" style="margin-right:10px">⬇ Download upload template</button>` : "") +
+    "Try: " + [tpl ? `<a href="#" data-n="${E(tpl)}">template with free test numbers (live)</a>` : "",
+    sheet ? `<a href="#" data-n="${E(sheet)}">customer service sheet (24, demo data)</a>` : "",
+    mail ? `<a href="#" data-n="${E(mail)}">✦ customer e-mail (Claude reads it)</a>` : ""].filter(Boolean).join(" · ");
+  const dl = $("dlTpl");
+  if (dl) dl.onclick = async (e) => {   // fetch + save, so it also works where plain download links are blocked
+    e.preventDefault();
+    try {
+      const r = await fetch("/api/tracking/template");
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+      const url = URL.createObjectURL(await r.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: "AIDA shipment upload template.xlsx" });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) { showErr("Template download failed: " + err.message); }
+  };
+  $("demoLinks").querySelectorAll("a[data-n]").forEach((a) => a.onclick = async (e) => {
+    e.preventDefault();
+    const n = a.dataset.n;
+    const blob = await (await fetch("/api/demo/" + n.split("/").map(encodeURIComponent).join("/"))).blob();
+    setFile(new File([blob], n.split("/").pop()));
+  });
+}).catch(() => {});
+
+const STEPS = ["Reading the input (Claude reads e-mails and free text)", "Checking numbers (ISO check digit, carrier from prefix)",
+  "Asking the tracking API", "Comparing with the last check and the promised dates", "Claude writes the Teams update and delay notices"];
+function steps(i) { $("steps").innerHTML = STEPS.map((s, j) => `<div class="step ${j < i ? "done" : j === i ? "on" : ""}"><i></i>${s}</div>`).join(""); }
+$("go").onclick = async () => {
+  showErr("");
+  const fd = new FormData();
+  if (file) fd.append("file", file); else fd.append("text", $("paste").value);
+  const src = status && status.tracking_live ? $("src").value : "demo";
+  fd.append("demo_day", src === "demo" ? $("day").value : "0"); fd.append("source", src); fd.append("who", AIDA.who() || "user");
+  $("input").classList.add("hidden"); $("working").classList.remove("hidden");
+  let i = 0; steps(0);
+  const timer = setInterval(() => { if (i < STEPS.length - 1) steps(++i); }, 2600);
+  try {
+    job = await AIDA.api("/api/tracking", { method: "POST", body: fd });
+    clearInterval(timer); steps(STEPS.length);
+    history.replaceState(null, "", "?job=" + job.id);
+    setTimeout(render, 300);
+  } catch (e) {
+    clearInterval(timer); $("working").classList.add("hidden"); $("input").classList.remove("hidden"); showErr(e.message);
+  }
+};
+
+// ------------------------------------------------------------------ result
+const dd = (iso) => iso ? new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) : "–";
+function teamsPreview(card) {
+  let html = "";
+  for (const b of card.body) {
+    if (b.type === "FactSet") html += `<div class="facts">${b.facts.map((f) => `<span>${E(f.title)}</span><span>${E(f.value)}</span>`).join("")}</div>`;
+    else if (b.size === "Large") html += `<div class="t1">${E(b.text)}</div>`;
+    else if (b.color === "Warning") html += `<div class="warn">${E(b.text)}</div>`;
+    else html += `<p>${E(b.text).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")}</p>`;
+  }
+  return `<div class="teams">${html}</div>`;
+}
+function render() {
+  const r = job.result;
+  $("input").classList.add("hidden"); $("working").classList.add("hidden");
+  const out = $("result"); out.classList.remove("hidden");
+  if (job.status === "FAILED" || !r) { out.innerHTML = `<div class="err">${E(job.error || "This job failed.")}</div>`; return; }
+  $("demoBanner").classList.toggle("hidden", !r.demo_data);
+  $("liveBanner").classList.toggle("hidden", !!r.demo_data);
+  if (!r.demo_data) $("liveBanner").innerHTML = `<b>LIVE</b> · carrier data from the official SafeCube tracking API, checked ${E(dd(r.checked_on))}`;
+  const c = r.counts;
+  $("sub").innerHTML = `Checked ${dd(r.checked_on)}${r.demo_data && r.demo_day ? ` (demo clock +${r.demo_day} day)` : ""} · ${E(job.file_name)} · job #${job.id} &nbsp;
+    ${r.read_by === "ai" ? '<span class="pill p-violet">✦ numbers read by Claude</span>' : ""} ${AIDA.statusPill(job.status)}`;
+  $("headActions").innerHTML = `<a class="btn ghost" href="tracking.html">New check</a>`;
+  const shown = r.items.filter((i) => filter === "ALL" || i.flags.some((f) => f.flag === filter) || (filter === "OK" && !i.flags.length));
+  const cnt = {}; r.items.forEach((i) => i.flags.forEach((f) => cnt[f.flag] = (cnt[f.flag] || 0) + 1));
+  const okN = r.items.filter((i) => !i.flags.length).length;
+
+  out.innerHTML = `
+    <section class="grid tiles rise">
+      <div class="card tile"><div class="label">Shipments checked</div><div class="num">${c.tracked}</div><div class="sub">${Object.entries(c.carriers).map(([k, n]) => `${E(k)} ${n}`).join(" · ")}</div></div>
+      <div class="card tile ${c.delayed ? "" : "hero"}"><div class="label">Delayed</div><div class="num" style="color:${c.delayed ? "var(--red)" : "var(--green)"}">${c.delayed}</div><div class="sub">later than promised</div></div>
+      <div class="card tile"><div class="label">ETA changed</div><div class="num">${c.eta_changed}</div><div class="sub">${c.first_check === c.tracked ? "first check - nothing to compare yet" : "since the last check"}</div></div>
+      <div class="card tile"><div class="label">Arrived</div><div class="num">${c.arrived}</div><div class="sub">${c.at_sea} in transit</div></div>
+      <div class="card tile"><div class="label">Not found / not tracked</div><div class="num">${c.not_found + c.invalid}</div><div class="sub">${c.invalid} number problems</div></div>
+    </section>
+
+    <div class="two rise" style="animation-delay:.05s">
+      <section class="card insight">
+        <span class="spark">${r.brief.by === "ai" ? "✦ Update written by Claude" : "Update from rules"}</span>
+        <div class="head">${E(r.brief.headline)}</div>
+        <ul style="margin:0; padding-left:18px; line-height:1.6; color:var(--fg2)">${(r.brief.bullets || []).map((b) => `<li>${E(b)}</li>`).join("")}</ul>
+      </section>
+      <section class="card"><h2>Teams card preview</h2>${teamsPreview(r.card)}
+        <p class="note" style="margin-top:8px">${status && status.teams ? "Posted to the Teams channel when you approve." : "Teams channel not connected yet - the card is saved with the report on approval."}</p></section>
+    </div>
+
+    <section class="card rise" style="animation-delay:.1s">
+      <h2>Shipments</h2>
+      <div class="chips">${[["ALL", "All", r.items.length], ...Object.keys(FLAG).filter((k) => cnt[k]).map((k) => [k, FLAG[k][0], cnt[k]]), ["OK", "On track", okN]].map(([k, l, n]) =>
+        `<button class="chip ${filter === k ? "on" : ""}" data-f="${k}">${E(l)} <span style="opacity:.6">${n}</span></button>`).join("")}</div>
+      <div class="scroll"><table>
+        <thead><tr><th>Shipment</th><th>Customer</th><th>Status</th><th>Vessel / flight</th><th>Route</th><th>ETA</th><th>Promised</th><th>Flags</th></tr></thead>
+        <tbody>${shown.map((i) => `<tr>
+          <td><span class="mono">${E(i.ref)}</span><br><span class="note">${E(i.ref_type.toLowerCase())} · ${E(i.carrier || "")}</span>${atCarrier(i)}</td>
+          <td>${E(i.customer || "")}${i.our_ref ? `<br><span class="note">${E(i.our_ref)}</span>` : ""}</td>
+          <td>${i.found ? `${E(i.status)}<br><span class="note">${E(i.location || "")}</span><div class="prog"><span style="width:${Math.round((i.stage / 6) * 100)}%"></span></div>` : '<span class="note">–</span>'}</td>
+          <td>${E(i.vessel || "")}${i.voyage ? " " + E(i.voyage) : ""}</td>
+          <td class="note">${E(i.pol || "")}${i.pod ? " → " + E(i.pod) : ""}</td>
+          <td>${i.prev_eta && i.prev_eta !== i.eta ? `<s class="note">${dd(i.prev_eta)}</s><br>` : ""}<b>${dd(i.eta)}</b></td>
+          <td>${dd(i.promised_eta)}</td>
+          <td>${i.flags.map((f) => `<span class="pill ${FLAG[f.flag][1]}" title="${E(f.text)}">${FLAG[f.flag][0]}${f.days ? ` ${f.days > 0 ? "+" : ""}${f.days}d` : ""}</span>`).join(" ") || '<span class="pill p-green">On track</span>'}</td></tr>`).join("")}</tbody></table></div>
+      ${r.invalid.length ? `<h2 style="margin-top:18px; font-size:15px">Not tracked - please check</h2>
+        <table><tbody>${r.invalid.map((i) => `<tr><td class="mono">${E(i.input)}</td><td>${E(i.customer || "")}</td><td class="neg">${E(i.problem)}</td><td>${atCarrier(i)}</td></tr>`).join("")}</tbody></table>` : ""}
+    </section>
+
+    ${notices(r)}
+    ${decision(r)}`;
+  out.querySelectorAll(".chip").forEach((b) => b.onclick = () => { filter = b.dataset.f; render(); });
+  out.querySelectorAll("a.atc").forEach((a) => a.onclick = () => {
+    // copy the number so the person can paste it on the carrier's page (AIDA never reads that page itself)
+    try { navigator.clipboard.writeText(a.dataset.ref); a.querySelector("span").textContent = "number copied ↗"; } catch (e) {}
+  });
+  wire();
+}
+
+function atCarrier(i) {
+  if (!i.carrier_url) return "";
+  return `<br><a class="atc note" href="${E(i.carrier_url)}" target="_blank" rel="noopener noreferrer" data-ref="${E(i.ref)}"
+    title="Copies the number and opens ${E(i.carrier)}'s tracking page - paste it there">Open at ${E(i.carrier)} <span>↗</span></a>`;
+}
+
+function notices(r) {
+  const list = job.status === "APPROVED" ? (r.approved_notices || []) : (r.notices || []);
+  if (!list.length) return "";
+  const editable = job.status === "READY";
+  return `<section class="card rise"><h2>Customer delay notices <span class="pill ${list[0].by === "ai" ? "p-violet" : "p-grey"}" style="vertical-align:middle; margin-left:6px">${list[0].by === "ai" ? "✦ drafted by Claude" : "from template"}</span></h2>
+    <p class="note" style="margin-top:-6px">${editable ? "One per customer with a delayed shipment. Edit, untick the ones you do not want; approved notices are saved as Outlook drafts." : "Saved as Outlook drafts."}</p>
+    <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(380px,1fr))">
+    ${list.map((n, k) => `<div class="notice">
+      <label style="display:flex; gap:8px; align-items:center; font-weight:600">${editable ? `<input type="checkbox" class="nOn" data-k="${k}" checked>` : ""}${E(n.customer)}</label>
+      <input type="text" class="nSubj" data-k="${k}" value="${E(n.subject)}" ${editable ? "" : "readonly"} aria-label="Subject for ${E(n.customer)}">
+      <textarea class="nBody" data-k="${k}" ${editable ? "" : "readonly"} aria-label="Notice for ${E(n.customer)}">${E(n.body)}</textarea></div>`).join("")}
+    </div></section>`;
+}
+
+function decision(r) {
+  if (job.status !== "READY") {
+    return `<section class="card rise"><h2>${job.status === "APPROVED" ? "Approved" : E(job.status)}</h2>
+      <p class="note">By <b>${E(job.decided_by)}</b> on ${AIDA.when(job.decided_at)} · Teams: ${E(r.teams_result || "–")}</p>
+      <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:8px">${(job.output_names || []).map((n) =>
+        `<a class="btn ghost" href="/api/jobs/${job.id}/files/${encodeURIComponent(n)}">⬇ ${E(n)}</a>`).join("")}</div></section>`;
+  }
+  const teamsOn = status && status.teams;
+  return `<div class="bar">
+      <label style="display:flex; align-items:center; gap:8px; font-weight:600"><input type="checkbox" id="postTeams" ${teamsOn ? "checked" : "disabled"}> Post to Teams${teamsOn ? "" : " (not connected)"}</label>
+      <input type="text" id="who" placeholder="Your name" value="${E(AIDA.who())}" style="max-width:180px" aria-label="Your name">
+      <input type="text" id="note" class="grow" placeholder="Note (optional)" aria-label="Note">
+      <button class="btn ghost" id="rej">Reject</button>
+      <button class="btn go" id="ok">Approve</button>
+    </div><div id="decErr" class="err hidden"></div>`;
+}
+
+function wire() {
+  if (job.status !== "READY") return;
+  const send = async (what) => {
+    const who = $("who").value.trim();
+    if (!who) { $("decErr").textContent = "Enter your name first."; $("decErr").classList.remove("hidden"); return; }
+    AIDA.setWho(who);
+    const base = job.result.notices || [];
+    const ns = base.map((n, k) => ({ ...n, subject: document.querySelector(`.nSubj[data-k="${k}"]`).value,
+      body: document.querySelector(`.nBody[data-k="${k}"]`).value, on: document.querySelector(`.nOn[data-k="${k}"]`).checked }))
+      .filter((n) => n.on).map(({ on, ...n }) => n);
+    $("ok").disabled = $("rej").disabled = true;
+    try {
+      job = await AIDA.post(`/api/jobs/${job.id}/${what}`, { who, note: $("note").value, notices: ns, post_teams: $("postTeams").checked });
+      render(); window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+    } catch (e) { $("decErr").textContent = e.message; $("decErr").classList.remove("hidden"); $("ok").disabled = $("rej").disabled = false; }
+  };
+  $("ok").onclick = () => send("approve");
+  $("rej").onclick = () => send("reject");
+}
+
+const qid = new URLSearchParams(location.search).get("job");
+if (qid) AIDA.api("/api/jobs/" + encodeURIComponent(qid)).then((j) => { job = j; render(); }).catch((e) => showErr(e.message));
+</script>
+</body>
+</html>
