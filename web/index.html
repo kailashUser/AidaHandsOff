@@ -5,34 +5,178 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home · AIDA HandsOff</title>
 <link rel="stylesheet" href="aida.css">
+<style>
+  /* task identity colours (validated for colour-blind separation on white) */
+  :root { --t-commission: #0E9F9A; --t-crew: #B7860B; --t-tracking: #1F6FB2; }
+
+  /* hero */
+  .hero { position: relative; overflow: hidden; border-radius: 18px; padding: 28px 30px; color: #fff;
+    background: linear-gradient(120deg, #0B2545 0%, #134074 55%, #0E9F9A 130%); box-shadow: 0 18px 40px -22px rgba(11,37,69,.6);
+    display: grid; grid-template-columns: 1.5fr 1fr; gap: 28px; align-items: center; }
+  .hero::after { content: ""; position: absolute; right: -80px; bottom: -120px; width: 380px; height: 380px; border-radius: 50%;
+    border: 48px solid rgba(46,196,182,.14); pointer-events: none; }
+  .hero .hi { font-size: 13px; color: rgba(255,255,255,.75); letter-spacing: .04em; }
+  .hero h1 { margin: 6px 0 8px; font-size: 30px; font-weight: 600; line-height: 1.25; }
+  .hero h1 em { font-style: normal; color: #6EE7DA; }
+  .hero p { margin: 0; color: rgba(255,255,255,.82); max-width: 560px; line-height: 1.55; }
+  .hero .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .hero .btn.light { background: #fff; color: #0B2545; }
+  .hero .btn.outline { color: #fff; border: 1px solid rgba(255,255,255,.4); }
+  .hero .btn.outline:hover { background: rgba(255,255,255,.1); }
+  .conn { position: relative; z-index: 1; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 14px;
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .conn h3 { margin: 0; font: 600 12px Inter, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.7); }
+  .conn .row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+  .conn .row b { font-weight: 600; } .conn .row span.s { margin-left: auto; color: rgba(255,255,255,.72); font-size: 12px; text-align: right; }
+  .conn .ok, .conn .off { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .conn .ok { background: #3DDC97; box-shadow: 0 0 0 3px rgba(61,220,151,.2); } .conn .off { background: #FFB627; }
+
+  /* how it works */
+  .flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; }
+  .fstep { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 4px 10px; }
+  .fstep:not(:last-child)::after { content: ""; position: absolute; top: 24px; left: calc(50% + 30px); right: calc(-50% + 30px); height: 2px;
+    background: repeating-linear-gradient(90deg, rgba(var(--accent-rgb),.5) 0 6px, transparent 6px 12px); }
+  .fstep .ic { width: 48px; height: 48px; border-radius: 14px; display: flex; align-items: center; justify-content: center;
+    background: rgba(var(--accent-rgb),.10); color: var(--violet); }
+  .fstep.you .ic { background: var(--violet); color: #fff; box-shadow: 0 8px 18px -8px rgba(var(--accent-rgb),.9); }
+  .fstep b { font-size: 13.5px; color: var(--navy); } .fstep span { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .rule { margin-top: 14px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 22px; font-size: 12.5px; color: var(--fg2); }
+  .rule i { font-style: normal; font-weight: 600; color: var(--violet); }
+
+  /* kpis */
+  .kpis { display: grid; grid-template-columns: 1.25fr 1fr 1fr 1fr; gap: 14px; }
+  .kpi .label { font-size: 11.5px; color: var(--muted2); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+  .kpi .num { font-size: 32px; font-weight: 600; color: var(--navy); margin-top: 6px; line-height: 1.1; }
+  .kpi .num small { font: 500 14px Inter, sans-serif; color: var(--muted); margin-left: 4px; }
+  .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.45; }
+  .kpi.big { background: linear-gradient(135deg, rgba(var(--accent-rgb),.12), #fff 70%); border-color: rgba(var(--accent-rgb),.35); }
+  .kpi.big .num { font-size: 40px; color: var(--violet); }
+  a.kpi { color: inherit; } a.kpi:hover { text-decoration: none; border-color: rgba(var(--accent-rgb),.5); }
+  .meter { display: flex; gap: 2px; height: 8px; margin-top: 10px; border-radius: 4px; overflow: hidden; background: rgba(var(--ink),.07); }
+  .meter span { display: block; height: 100%; }
+  .mkey { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+  .mkey i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+
+  /* two columns */
+  .cols { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; align-items: start; }
+  .card .hd { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .card .hd h2 { margin: 0; }
+
+  .queue { display: flex; flex-direction: column; }
+  .qi { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 11px 4px; border-top: 1px solid rgba(var(--ink),.07); color: inherit; }
+  .qi:first-child { border-top: 0; }
+  .qi:hover { background: rgba(var(--accent-rgb),.04); text-decoration: none; }
+  .qi .sum { font-size: 13px; color: var(--fg); line-height: 1.4; } .qi .meta { font-size: 11.5px; color: var(--muted2); margin-top: 2px; }
+  .qi .go { font-size: 12.5px; font-weight: 600; color: var(--violet); white-space: nowrap; }
+  .tchip { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--fg2); white-space: nowrap; }
+  .tchip i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+  .empty { padding: 26px 10px; text-align: center; color: var(--muted); font-size: 13px; }
+
+  /* activity chart */
+  .chart { position: relative; }
+  .plot { position: relative; height: 170px; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: end; gap: 6px;
+    border-bottom: 1px solid rgba(var(--ink),.18); padding: 0 2px; }
+  .gl { position: absolute; left: 0; right: 0; border-top: 1px solid rgba(var(--ink),.07); pointer-events: none; }
+  .gl span { position: absolute; right: 100%; transform: translateY(-50%); padding-right: 6px; font-size: 10.5px; color: var(--muted2); }
+  .colm { position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; cursor: default; }
+  .stack { width: 100%; max-width: 24px; display: flex; flex-direction: column-reverse; gap: 2px; }
+  .stack span { display: block; width: 100%; }
+  .stack span:last-child { border-radius: 4px 4px 0 0; }
+  .colm:hover .stack { filter: brightness(1.08); } .colm:hover { background: rgba(var(--ink),.03); }
+  .xax { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; padding: 6px 2px 0; font-size: 10.5px; color: var(--muted2); text-align: center; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: 12px; color: var(--fg2); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .tip { position: absolute; z-index: 3; pointer-events: none; background: #0B2545; color: #fff; font-size: 12px; line-height: 1.5;
+    padding: 8px 10px; border-radius: 8px; box-shadow: 0 10px 24px -10px rgba(0,0,0,.4); white-space: nowrap; transform: translate(-50%, -100%); }
+  .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  .linkbtn { all: unset; cursor: pointer; font-size: 12px; color: var(--violet); font-weight: 600; }
+  .linkbtn:focus-visible { outline: 2px solid var(--violet-strong); outline-offset: 2px; border-radius: 4px; }
+
+  /* skills */
+  .skills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .skill { position: relative; display: flex; flex-direction: column; gap: 10px; color: inherit; border-top: 4px solid var(--tc); }
+  .skill:hover { text-decoration: none; transform: translateY(-2px); box-shadow: 0 16px 30px -18px rgba(11,37,69,.35); }
+  .skill { transition: transform .2s, box-shadow .2s; }
+  .skill .top { display: flex; align-items: center; gap: 12px; }
+  .skill .ico { width: 42px; height: 42px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; background: var(--tc); flex: none; }
+  .skill .nm { font: 600 16px Poppins, sans-serif; color: var(--navy); }
+  .skill .d { font-size: 12.5px; color: var(--muted); line-height: 1.5; min-height: 38px; }
+  .skill .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px 0; border-top: 1px solid rgba(var(--ink),.07); border-bottom: 1px solid rgba(var(--ink),.07); }
+  .skill .stats div { font-size: 11px; color: var(--muted2); text-transform: uppercase; letter-spacing: .05em; }
+  .skill .stats b { display: block; font: 600 20px Poppins, sans-serif; color: var(--navy); letter-spacing: 0; text-transform: none; }
+  .tbar { display: grid; grid-template-columns: 74px 1fr 56px; align-items: center; gap: 8px; font-size: 12px; color: var(--fg2); }
+  .tbar .tr { height: 8px; background: rgba(var(--ink),.06); border-radius: 0 4px 4px 0; }
+  .tbar .tr span { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+  .tbar .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--fg); }
+  .skill .open { font-size: 13px; font-weight: 600; color: var(--violet); margin-top: auto; }
+
+  .tview table { font-size: 12.5px; }
+  @media (max-width: 1100px) { .hero, .cols { grid-template-columns: 1fr; } .kpis { grid-template-columns: 1fr 1fr; } .skills { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { .flow { grid-template-columns: 1fr 1fr; row-gap: 18px; } .fstep::after { display: none; } .kpis { grid-template-columns: 1fr; } }
+</style>
 </head>
 <body>
-<div class="glow" aria-hidden="true"></div>
 <div class="shell">
   <nav class="side" id="nav" aria-label="Main"></nav>
   <main>
     <div class="wrap">
-      <header class="page rise">
-        <div>
-          <h1>AIDA HandsOff</h1>
-          <p>Files and e-mails come in, AIDA reads and checks them, you approve, the work is done.</p>
-        </div>
-        <div style="display:flex; gap:10px"><a class="btn ghost" href="tracking.html">Track shipments</a><a class="btn primary" href="commission.html">New commission check</a></div>
-      </header>
 
-      <section class="grid tiles rise" id="tiles"></section>
-      <p class="note" id="roiNote"></p>
-
-      <section class="card rise">
-        <h2>Skills</h2>
-        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(260px,1fr))">
-          <a class="pattern low" href="commission.html" style="color:inherit"><span class="ttl">Commission check <span class="pill p-green">Live</span></span>
-            <span class="d">Logix commission report vs COSCO freight list (OFT) → differences, root causes, e-mail.</span></a>
-          <a class="pattern info" href="crew.html" style="color:inherit"><span class="ttl">Crew jobs <span class="pill p-green">Live · PDPA masked</span></span>
-            <span class="d">Crew e-mail → checks → crew, charges and reply → LogixNS upload file (test DB).</span></a>
-          <a class="pattern low" href="tracking.html" style="color:inherit"><span class="ttl">Shipment tracking <span class="pill p-green">Live · SafeCube API</span></span>
-            <span class="d">Shipment numbers or a customer e-mail → tracking API → delays and changes → Teams card and customer notices.</span></a>
+      <!-- hero -->
+      <section class="hero rise" aria-label="Overview">
+        <div style="position:relative; z-index:1">
+          <div class="hi" id="hi">Good day</div>
+          <h1 id="headline">Your operations assistant</h1>
+          <p>E-mails and files come in, AIDA reads and checks them, you approve, and the work is done:
+            commission checks, shipment tracking and crew jobs.</p>
+          <div class="acts">
+            <a class="btn light" href="commission.html">New commission check</a>
+            <a class="btn outline" href="tracking.html">Track shipments</a>
+            <a class="btn outline" href="crew.html">Crew mailbox</a>
+          </div>
         </div>
+        <div class="conn" id="conn" aria-label="Connections"><h3>Connected services</h3></div>
+      </section>
+
+      <!-- how it works -->
+      <section class="card rise" aria-label="How AIDA works" style="animation-delay:.05s">
+        <div class="flow">
+          <div class="fstep"><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></div>
+            <b>Comes in</b><span>E-mail, PDF, Excel or a mailbox pick-up</span></div>
+          <div class="fstep"><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></div>
+            <b>Claude reads</b><span>Free text into fields; personal data masked first</span></div>
+          <div class="fstep"><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h7"/><path d="m15 16 2 2 4-4"/></svg></div>
+            <b>Rules check</b><span>Every number calculated and checked by rules, not AI</span></div>
+          <div class="fstep you"><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6 8-6s8 2 8 6"/></svg></div>
+            <b>You approve</b><span>Edit, approve or reject; nothing is sent without you</span></div>
+          <div class="fstep"><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg></div>
+            <b>Done</b><span>Claim e-mail, customer notices, LogixNS upload file</span></div>
+        </div>
+        <div class="rule"><span><i>Rules</i> calculate</span><span><i>Claude</i> reads and writes</span><span><i>A person</i> approves</span></div>
+      </section>
+
+      <!-- kpis -->
+      <section class="kpis rise" id="kpis" aria-label="Key figures" style="animation-delay:.1s"></section>
+      <p class="note" id="roiNote" style="margin-top:-8px"></p>
+
+      <!-- queue + activity -->
+      <div class="cols rise" style="animation-delay:.15s">
+        <section class="card" aria-labelledby="qh">
+          <div class="hd"><h2 id="qh">Needs your approval</h2><span class="note" id="qcount"></span></div>
+          <div class="queue" id="queue"></div>
+        </section>
+        <section class="card" aria-labelledby="ah">
+          <div class="hd"><h2 id="ah">Jobs per day</h2><button class="linkbtn" id="tblBtn" aria-pressed="false">Show as table</button></div>
+          <div class="note" style="margin:-6px 0 14px">Last 14 days, by skill</div>
+          <div id="chart" class="chart"></div>
+          <div id="tview" class="tview hidden"></div>
+        </section>
+      </div>
+
+      <!-- skills -->
+      <section aria-labelledby="sh" class="rise" style="animation-delay:.2s">
+        <div class="hd" style="display:flex; align-items:baseline; justify-content:space-between; margin:4px 2px 12px">
+          <h2 id="sh" style="margin:0; font-size:18px; color:var(--navy)">Skills</h2><span class="note">Time per job: by hand vs with AIDA</span></div>
+        <div class="skills" id="skills"></div>
       </section>
 
       <section class="card rise" id="claims">
@@ -45,7 +189,7 @@
       <section class="card rise">
         <h2>Recent jobs</h2>
         <div class="scroll"><table>
-          <thead><tr><th>#</th><th>Task</th><th>File</th><th>Result</th><th>Status</th><th>When</th><th></th></tr></thead>
+          <thead><tr><th>#</th><th>Skill</th><th>File</th><th>Result</th><th>Status</th><th>When</th><th></th></tr></thead>
           <tbody id="jobRows"></tbody></table></div>
       </section>
     </div>
@@ -55,20 +199,122 @@
 <script>
 AIDA.nav("home");
 const E = AIDA.esc;
+const TASKS = {
+  COMMISSION: { name: "Commission check", page: "commission.html", color: "var(--t-commission)",
+    desc: "Logix commission report vs the COSCO freight list (OFT): differences, root causes and the claim e-mail.",
+    icon: '<path d="M4 7h16M4 12h10M4 17h7"/><path d="m15 16 2 2 4-4"/>', live: "Live" },
+  CREW: { name: "Crew jobs", page: "crew.html", color: "var(--t-crew)",
+    desc: "Crew change e-mail from the mailbox: checks, charges, reply and the LogixNS upload file.",
+    icon: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/>', live: "Live · PDPA masked" },
+  TRACKING: { name: "Shipment tracking", page: "tracking.html", color: "var(--t-tracking)",
+    desc: "Containers, BLs and AWBs from a list or an e-mail: delays, ETA changes and customer notices.",
+    icon: '<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>', live: "Live · SafeCube API" },
+};
+const ORDER = ["COMMISSION", "CREW", "TRACKING"];
+const chip = (t) => `<span class="tchip"><i style="background:${(TASKS[t] || {}).color || "var(--muted2)"}"></i>${E((TASKS[t] || {}).name || t)}</span>`;
+const fmt = (n, dp = 0) => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
 
-async function load() {
-  const [s, jobs, claims] = await Promise.all([AIDA.api("/api/status"), AIDA.api("/api/jobs"), AIDA.api("/api/claims")]);
-  const k = s.kpis;
-  document.getElementById("tiles").innerHTML = `
-    <div class="card tile"><div class="label">Waiting approval</div><div class="num">${k.waiting}</div><div class="sub">jobs ready for a person</div></div>
-    <div class="card tile"><div class="label">Raised with principals</div><div class="num">${AIDA.usd(k.claimed_usd, 2)}</div><div class="sub">USD, agreed: ${AIDA.usd(k.agreed_usd, 2)}</div></div>
-    <div class="card tile hero"><div class="label">Recovered</div><div class="num">${AIDA.usd(k.recovered_usd, 2)}</div><div class="sub">USD back from principals</div></div>
-    <div class="card tile"><div class="label">Hours saved</div><div class="num">${AIDA.num(s.hours_saved)}</div><div class="sub">${k.approved} jobs approved</div></div>
-    <div class="card tile"><div class="label">AI cost</div><div class="num">${AIDA.usd(k.ai.cost_usd, 2)}</div><div class="sub">USD, ${k.ai.calls} Claude calls</div></div>`;
+function greet() {
+  const d = new Date(), h = d.getHours();
+  const g = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  const who = AIDA.who();
+  document.getElementById("hi").textContent = `${g}${who ? ", " + who : ""} · ${d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}`;
+}
+
+function conn(s, cr) {
+  const rows = [
+    [s.ai.configured, "Claude", s.ai.configured ? s.ai.model : "not connected - Excel still works"],
+    [s.tracking_live, "SafeCube tracking", s.tracking_live ? (cr && cr.credits != null ? `${cr.credits} of ${cr.initial} credits` : "live API") : "demo data"],
+    [s.mailbox.configured, "Crew mailbox", s.mailbox.configured ? "Microsoft 365, read-only" : "demo inbox"],
+    [true, "PDPA masking", "on before Claude reads"],
+  ];
+  document.getElementById("conn").innerHTML = `<h3>Connected services</h3>` + rows.map(([ok, n, d]) =>
+    `<div class="row"><span class="${ok ? "ok" : "off"}" aria-hidden="true"></span><b>${E(n)}</b><span class="s">${ok ? "" : "Not set up · "}${E(d)}</span></div>`).join("");
+}
+
+function kpis(s, jobs) {
+  const k = s.kpis, aiPerJob = k.jobs ? k.ai.cost_usd / k.jobs : 0;
+  const claimed = k.claimed_usd || 0, rec = k.recovered_usd || 0, agr = Math.max((k.agreed_usd || 0) - rec, 0), open = Math.max(claimed - rec - agr, 0);
+  const pct = (v) => claimed ? (v / claimed * 100) : 0;
+  document.getElementById("headline").innerHTML = `<em>${fmt(s.hours_saved, 1)} hours</em> handed back to the team`
+    + (k.waiting ? `, ${k.waiting} job${k.waiting === 1 ? "" : "s"} waiting for you` : "");
+  document.getElementById("kpis").innerHTML = `
+    <div class="card kpi big"><div class="label">Hours saved</div><div class="num">${fmt(s.hours_saved, 1)}<small>hours</small></div>
+      <div class="sub">${k.approved} approved job${k.approved === 1 ? "" : "s"}, compared with doing them by hand</div></div>
+    <a class="card kpi" href="#qh"><div class="label">Waiting for you</div><div class="num">${k.waiting}<small>jobs</small></div>
+      <div class="sub">ready to check and approve →</div></a>
+    <div class="card kpi"><div class="label">Commission found</div><div class="num">${AIDA.usd(claimed)}<small>USD</small></div>
+      <div class="meter" role="img" aria-label="Recovered ${AIDA.usd(rec)}, agreed ${AIDA.usd(agr)}, open ${AIDA.usd(open)} USD">
+        ${rec ? `<span style="width:${pct(rec)}%; background:var(--green)"></span>` : ""}${agr ? `<span style="width:${pct(agr)}%; background:var(--t-commission)"></span>` : ""}${open ? `<span style="width:${pct(open)}%; background:rgba(var(--ink),.22)"></span>` : ""}</div>
+      <div class="mkey"><span><i style="background:var(--green)"></i>Recovered ${AIDA.usd(rec)}</span><span><i style="background:var(--t-commission)"></i>Agreed ${AIDA.usd(agr)}</span><span><i style="background:rgba(var(--ink),.22)"></i>Open ${AIDA.usd(open)}</span></div></div>
+    <div class="card kpi"><div class="label">AI cost</div><div class="num">${AIDA.usd(k.ai.cost_usd)}<small>USD</small></div>
+      <div class="sub">${k.ai.calls} Claude calls · about USD ${AIDA.usd(aiPerJob)} per job</div></div>`;
   const b = s.baselines;
-  document.getElementById("roiNote").textContent = (b.measured ? "Baselines measured with the teams: " : "Baselines are placeholders until measured with the teams: ")
-    + `commission ${b.manual_min.COMMISSION} min by hand vs ${b.aida_min.COMMISSION} min with AIDA.`;
+  document.getElementById("roiNote").textContent = (b.measured ? "Time per job measured with the teams." : "Time per job is an estimate until measured with the teams.")
+    + " Hours saved = (time by hand − time with AIDA) × approved jobs.";
+}
 
+function queue(jobs) {
+  const q = jobs.filter((j) => j.status === "READY");
+  document.getElementById("qcount").textContent = q.length ? `${q.length} waiting` : "";
+  document.getElementById("queue").innerHTML = q.length ? q.slice(0, 6).map((j) => {
+    const t = TASKS[j.task] || {};
+    return `<a class="qi" href="${t.page || "#"}?job=${j.id}">${chip(j.task)}
+      <div><div class="sum">${E(j.summary || j.file_name)}</div><div class="meta">Job #${j.id} · ${E(j.source || "")} · ${AIDA.when(j.created_at)}</div></div>
+      <span class="go">Review →</span></a>`;
+  }).join("") + (q.length > 6 ? `<div class="note" style="padding-top:10px">+ ${q.length - 6} more in Recent jobs below</div>` : "")
+    : `<div class="empty">All caught up - nothing waiting for approval.</div>`;
+}
+
+function activity(jobs) {
+  const days = [];
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  for (let i = 13; i >= 0; i--) { const d = new Date(today); d.setDate(d.getDate() - i); days.push({ d, key: d.toDateString(), c: { COMMISSION: 0, CREW: 0, TRACKING: 0 } }); }
+  const idx = Object.fromEntries(days.map((x, i) => [x.key, i]));
+  jobs.forEach((j) => { const d = new Date(j.created_at); d.setHours(0, 0, 0, 0); const i = idx[d.toDateString()]; if (i != null && days[i].c[j.task] != null) days[i].c[j.task]++; });
+  const tot = days.map((x) => ORDER.reduce((a, t) => a + x.c[t], 0));
+  const max = Math.max(4, ...tot), step = max <= 8 ? 2 : max <= 20 ? 5 : 10, top = Math.ceil(max / step) * step;
+  const lbl = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  let grid = ""; for (let v = step; v <= top; v += step) grid += `<div class="gl" style="bottom:${v / top * 100}%"><span>${v}</span></div>`;
+  document.getElementById("chart").innerHTML = `
+    <div style="padding-left:18px">
+      <div class="plot" id="plot">${grid}${days.map((x, i) => `<div class="colm" data-i="${i}" tabindex="0" aria-label="${lbl(x.d)}: ${tot[i]} jobs">
+        <div class="stack" style="height:${tot[i] / top * 100}%">${ORDER.filter((t) => x.c[t]).map((t) => `<span style="flex:${x.c[t]}; background:${TASKS[t].color}"></span>`).join("")}</div></div>`).join("")}</div>
+      <div class="xax">${days.map((x, i) => `<span>${i === 0 || x.d.getDate() === 1 ? lbl(x.d) : x.d.getDate()}</span>`).join("")}</div>
+    </div>
+    <div class="legend">${ORDER.map((t) => `<span><i style="background:${TASKS[t].color}"></i>${TASKS[t].name}</span>`).join("")}</div>
+    <div class="tip hidden" id="tip"></div>`;
+  const plot = document.getElementById("plot"), tip = document.getElementById("tip"), chart = document.getElementById("chart");
+  const show = (el) => {
+    const x = days[+el.dataset.i], r = el.getBoundingClientRect(), c = chart.getBoundingClientRect();
+    tip.innerHTML = `<b>${lbl(x.d)}</b> · ${tot[+el.dataset.i]} job${tot[+el.dataset.i] === 1 ? "" : "s"}<br>` + ORDER.map((t) => `<i style="background:${TASKS[t].color}"></i>${TASKS[t].name}: ${x.c[t]}`).join("<br>");
+    tip.classList.remove("hidden");
+    const left = Math.min(Math.max(r.left - c.left + r.width / 2, 80), c.width - 80);
+    tip.style.left = left + "px"; tip.style.top = (r.top - c.top + r.height - (r.height * (tot[+el.dataset.i] / top)) - 8) + "px";
+  };
+  plot.querySelectorAll(".colm").forEach((el) => { el.onmouseenter = el.onfocus = () => show(el); el.onmouseleave = el.onblur = () => tip.classList.add("hidden"); });
+  document.getElementById("tview").innerHTML = `<div class="scroll" style="max-height:230px"><table><thead><tr><th>Day</th>${ORDER.map((t) => `<th class="r">${TASKS[t].name}</th>`).join("")}<th class="r">Total</th></tr></thead>
+    <tbody>${days.map((x, i) => `<tr><td>${lbl(x.d)}</td>${ORDER.map((t) => `<td class="r">${x.c[t]}</td>`).join("")}<td class="r"><b>${tot[i]}</b></td></tr>`).join("")}</tbody></table></div>`;
+}
+
+function skills(s, jobs) {
+  const b = s.baselines;
+  const maxMin = Math.max(...ORDER.map((t) => b.manual_min[t] || 0));
+  document.getElementById("skills").innerHTML = ORDER.map((t) => {
+    const T = TASKS[t], js = jobs.filter((j) => j.task === t);
+    const man = b.manual_min[t], ai = b.aida_min[t];
+    return `<a class="card skill" href="${T.page}" style="--tc:${T.color}">
+      <div class="top"><div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">${T.icon}</svg></div>
+        <div><div class="nm">${T.name}</div><span class="pill p-green">${T.live}</span></div></div>
+      <div class="d">${T.desc}</div>
+      <div class="stats"><div><b>${js.length}</b>jobs</div><div><b>${js.filter((j) => j.status === "READY").length}</b>waiting</div><div><b>${js.filter((j) => j.status === "APPROVED").length}</b>approved</div></div>
+      <div class="tbar"><span>By hand</span><div class="tr"><span style="width:${man / maxMin * 100}%; background:rgba(var(--ink),.3)"></span></div><span class="v">${fmt(man)} min</span></div>
+      <div class="tbar"><span>With AIDA</span><div class="tr"><span style="width:${Math.max(ai / maxMin * 100, 1.5)}%; background:${T.color}"></span></div><span class="v">${fmt(ai)} min</span></div>
+      <span class="open">Open ${T.name.toLowerCase()} →</span></a>`;
+  }).join("");
+}
+
+function claimsTable(claims) {
   document.getElementById("claimRows").innerHTML = claims.length ? claims.map((c) => `<tr>
     <td>${c.id}</td><td>${E(c.principal)}</td><td class="mono"><a href="commission.html?job=${c.job_id}">${E(c.reference || "job " + c.job_id)}</a></td><td>${E(c.period || "")}</td>
     <td class="r">${AIDA.usd(c.claim_usd)}</td><td class="r">${c.agreed_usd ? AIDA.usd(c.agreed_usd) : ""}</td><td class="r" style="color:var(--green)">${c.recovered_usd ? AIDA.usd(c.recovered_usd) : ""}</td>
@@ -86,14 +332,30 @@ async function load() {
     try { await AIDA.post("/api/claims/" + sel.dataset.id, { status: sel.value, who, recovered_usd: rec }); load(); }
     catch (e) { alert(e.message); }
   });
+}
 
-  document.getElementById("jobRows").innerHTML = jobs.length ? jobs.map((j) => `<tr>
-    <td>${j.id}</td><td>${E((j.task || "").toLowerCase())}</td><td>${E(j.file_name)}</td><td class="note">${E(j.summary || "")}</td>
+function jobsTable(jobs) {
+  document.getElementById("jobRows").innerHTML = jobs.length ? jobs.slice(0, 12).map((j) => `<tr>
+    <td>${j.id}</td><td>${chip(j.task)}</td><td>${E(j.file_name)}</td><td class="note">${E(j.summary || "")}</td>
     <td>${AIDA.statusPill(j.status)}</td><td class="note">${AIDA.when(j.created_at)}</td>
-    <td>${j.task === "COMMISSION" ? `<a href="commission.html?job=${j.id}">Open →</a>` : j.task === "TRACKING" ? `<a href="tracking.html?job=${j.id}">Open →</a>` : j.task === "CREW" ? `<a href="crew.html?job=${j.id}">Open →</a>` : ""}</td></tr>`).join("")
+    <td>${TASKS[j.task] ? `<a href="${TASKS[j.task].page}?job=${j.id}">Open →</a>` : ""}</td></tr>`).join("")
     : `<tr><td colspan="7" class="note">No jobs yet.</td></tr>`;
 }
-load().catch((e) => document.getElementById("tiles").innerHTML = `<div class="err">${E(e.message)}</div>`);
+
+document.getElementById("tblBtn").onclick = (e) => {
+  const on = document.getElementById("tview").classList.toggle("hidden") === false;
+  document.getElementById("chart").classList.toggle("hidden", on);
+  e.target.textContent = on ? "Show as chart" : "Show as table"; e.target.setAttribute("aria-pressed", on);
+};
+
+async function load() {
+  greet();
+  const [s, jobs, claims] = await Promise.all([AIDA.api("/api/status"), AIDA.api("/api/jobs"), AIDA.api("/api/claims")]);
+  conn(s, null);
+  kpis(s, jobs); queue(jobs); activity(jobs); skills(s, jobs); claimsTable(claims); jobsTable(jobs);
+  if (s.tracking_live) AIDA.api("/api/tracking/credits").then((cr) => conn(s, cr)).catch(() => {});
+}
+load().catch((e) => document.getElementById("kpis").innerHTML = `<div class="err">${E(e.message)}</div>`);
 </script>
 </body>
 </html>

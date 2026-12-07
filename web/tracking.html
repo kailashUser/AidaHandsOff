@@ -6,12 +6,12 @@
 <title>Shipment tracking · AIDA HandsOff</title>
 <link rel="stylesheet" href="aida.css">
 <style>
-  .demo-banner { padding: 10px 14px; border-radius: 12px; background: rgba(255,197,71,.12); border: 1px solid rgba(255,197,71,.4); color: var(--amber); font-size: 13px; }
-  .live-banner { padding: 10px 14px; border-radius: 12px; background: rgba(52,211,153,.10); border: 1px solid rgba(52,211,153,.4); color: var(--green); font-size: 13px; }
+  .demo-banner { padding: 10px 14px; border-radius: 12px; background: rgba(var(--amber-rgb),.10); border: 1px solid rgba(var(--amber-rgb),.45); color: var(--amber); font-size: 13px; }
+  .live-banner { padding: 10px 14px; border-radius: 12px; background: rgba(var(--green-rgb),.08); border: 1px solid rgba(var(--green-rgb),.4); color: var(--green); font-size: 13px; }
   .prog { width: 90px; height: 6px; border-radius: 99px; background: rgba(var(--ink),.08); overflow: hidden; margin-top: 6px; }
-  .prog span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #7C5CFF, var(--cyan)); }
-  .teams { border-radius: 14px; background: #1f1f2b; border: 1px solid rgba(var(--ink),.12); padding: 16px 18px; font-family: "Segoe UI", Inter, sans-serif; }
-  .teams .t1 { font-size: 17px; font-weight: 700; } .teams .warn { color: #f8d22a; font-weight: 600; font-size: 13px; margin-top: 4px; }
+  .prog span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--violet-strong), var(--cyan)); }
+  .teams { border-radius: 14px; background: #fff; border: 1px solid rgba(var(--ink),.14); border-left: 4px solid #5B5FC7; box-shadow: var(--shadow); padding: 16px 18px; font-family: "Segoe UI", Inter, sans-serif; }
+  .teams .t1 { font-size: 17px; font-weight: 700; } .teams .warn { color: var(--amber); font-weight: 600; font-size: 13px; margin-top: 4px; }
   .teams .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 10px 0; font-size: 13px; }
   .teams .facts span:nth-child(odd) { font-weight: 600; }
   .teams p { margin: 6px 0; font-size: 13px; line-height: 1.45; }

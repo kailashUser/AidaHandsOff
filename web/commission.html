@@ -12,10 +12,10 @@
   .x { all: unset; cursor: pointer; padding: 2px 8px; border-radius: 8px; color: var(--muted); } .x:hover { color: var(--fg); background: rgba(var(--ink),.08); }
   .pairs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
   .pairbox { padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(var(--ink),.1); font-size: 13px; }
-  .pairbox.ok { border-color: rgba(61,255,168,.45); background: rgba(61,255,168,.05); }
+  .pairbox.ok { border-color: rgba(var(--green-rgb),.45); background: rgba(var(--green-rgb),.06); }
   .allgood { display: flex; align-items: center; gap: 18px; }
   .allgood .ic { width: 64px; height: 64px; flex: none; border-radius: 22px; display: flex; align-items: center; justify-content: center;
-    background: linear-gradient(135deg, rgba(61,255,168,.22), rgba(0,212,255,.12)); border: 1px solid rgba(61,255,168,.4); }
+    background: rgba(var(--green-rgb),.12); border: 1px solid rgba(var(--green-rgb),.4); }
   .dir { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 13px; }
   .kv span:nth-child(odd) { color: var(--muted2); }
