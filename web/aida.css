@@ -135,4 +135,4 @@ td.r, th.r { text-align: right; }
 .hidden { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (max-width: 860px) { nav.side { display: none; } main { padding: 20px; } }
-@media (max-height: 820px) { .bar { position: static; } }
+@media (max-height: 560px) { .bar { position: static; } }

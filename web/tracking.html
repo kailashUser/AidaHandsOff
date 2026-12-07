@@ -17,6 +17,14 @@
   .teams p { margin: 6px 0; font-size: 13px; line-height: 1.45; }
   .notice { border: 1px solid rgba(var(--ink),.1); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
   .notice textarea { min-height: 170px; }
+  .steps3 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin: 4px 0 16px; padding: 12px 14px; border-radius: 12px;
+    background: rgba(var(--accent-rgb),.07); border: 1px solid rgba(var(--accent-rgb),.25); font-size: 13px; color: var(--fg2); }
+  .steps3 b { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; align-items: center; justify-content: center;
+    background: var(--violet); color: #fff; font-size: 12px; margin-right: 6px; }
+  .steps3 .btn { margin-left: auto; }
+  .bulk { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 16px; padding: 14px 16px;
+    border-radius: 12px; background: rgba(var(--green-rgb),.06); border: 1px solid rgba(var(--green-rgb),.3); font-size: 13.5px; }
+  .bulk .note { max-width: 640px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   @media (max-width: 1100px) { .two { grid-template-columns: 1fr; } }
   .daysel { display: flex; gap: 6px; align-items: center; }
@@ -139,7 +147,7 @@ AIDA.api("/api/demo").then((d) => {
 }).catch(() => {});
 
 const STEPS = ["Reading the input (Claude reads e-mails and free text)", "Checking numbers (ISO check digit, carrier from prefix)",
-  "Asking the tracking API", "Comparing with the last check and the promised dates", "Claude writes the Teams update and delay notices"];
+  "Asking the tracking API", "Comparing with the last check and the promised dates", "Claude writes the Teams update and the customer e-mails"];
 function steps(i) { $("steps").innerHTML = STEPS.map((s, j) => `<div class="step ${j < i ? "done" : j === i ? "on" : ""}"><i></i>${s}</div>`).join(""); }
 $("go").onclick = async () => {
   showErr("");
@@ -244,24 +252,98 @@ function atCarrier(i) {
 
 function notices(r) {
   const list = job.status === "APPROVED" ? (r.approved_notices || []) : (r.notices || []);
-  if (!list.length) return "";
+  const noMail = (r.items || []).length && !(r.items || []).some((i) => i.email);
+  const mailHint = noMail ? `<p class="note">The upload sheet has no <b>Customer Email</b> column, so the drafts would open with an empty To.
+      Use the latest <a href="/api/tracking/template" download>upload template</a> and fill in the customer's address.</p>` : "";
+  if (!list.length) {
+    const why = (r.items || []).some((i) => i.customer)
+      ? "this check was made before AIDA wrote status e-mails for every customer - run the check again"
+      : "the upload sheet has no Customer column, so AIDA does not know who the shipments belong to";
+    return `<section class="card rise"><h2>Customer e-mails</h2>
+      <p class="note" style="margin-top:-6px">No customer e-mail: ${E(why)}. AIDA writes one status e-mail per customer for
+        everything tracked; after approval each opens in Outlook as a ready draft.</p>${mailHint}</section>`;
+  }
   const editable = job.status === "READY";
-  return `<section class="card rise"><h2>Customer delay notices <span class="pill ${list[0].by === "ai" ? "p-violet" : "p-grey"}" style="vertical-align:middle; margin-left:6px">${list[0].by === "ai" ? "✦ drafted by Claude" : "from template"}</span></h2>
-    <p class="note" style="margin-top:-6px">${editable ? "One per customer with a delayed shipment. Edit, untick the ones you do not want; approved notices are saved as Outlook drafts." : "Saved as Outlook drafts."}</p>
+  const late = list.filter((n) => n.delayed).length;
+  return `<section class="card rise"><h2>Customer e-mails <span class="pill ${list[0].by === "ai" ? "p-violet" : "p-grey"}" style="vertical-align:middle; margin-left:6px">${list[0].by === "ai" ? "✦ drafted by Claude" : "from template"}</span></h2>
+    <p class="note" style="margin-top:-6px">${list.length} customer${list.length === 1 ? "" : "s"}${late ? `, <b>${late} with a delay</b> (shown first)` : ""}. ${editable
+      ? "One status e-mail per customer covering every shipment tracked. Check the address, edit the text, untick the ones you do not want. After you approve, each e-mail opens in Outlook as a ready draft - you press Send there."
+      : "Open each e-mail in Outlook, check it and press Send. AIDA does not send e-mail itself."}</p>${mailHint}
+    ${editable ? `<div class="steps3">
+      <span><b>1</b> Check the e-mails below</span><span><b>2</b> Approve</span><span><b>3</b> ✉ Open in Outlook → Send</span>
+      <button type="button" class="btn go" id="toApprove">Approve &amp; create Outlook drafts ↓</button></div>` : bulkBox(list, r)}
     <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(380px,1fr))">
     ${list.map((n, k) => `<div class="notice">
-      <label style="display:flex; gap:8px; align-items:center; font-weight:600">${editable ? `<input type="checkbox" class="nOn" data-k="${k}" checked>` : ""}${E(n.customer)}</label>
-      <input type="text" class="nSubj" data-k="${k}" value="${E(n.subject)}" ${editable ? "" : "readonly"} aria-label="Subject for ${E(n.customer)}">
-      <textarea class="nBody" data-k="${k}" ${editable ? "" : "readonly"} aria-label="Notice for ${E(n.customer)}">${E(n.body)}</textarea></div>`).join("")}
+      <label style="display:flex; gap:8px; align-items:center; font-weight:600">${editable ? `<input type="checkbox" class="nOn" data-k="${k}" checked>` : ""}${E(n.customer)}
+        ${n.delayed ? `<span class="pill p-red">${n.delayed} delayed</span>` : `<span class="pill p-green">status update</span>`}
+        ${n.shipments ? `<span class="note" style="font-weight:400">${n.shipments} shipment${n.shipments === 1 ? "" : "s"}</span>` : ""}</label>
+      <label class="f">To
+        <input type="text" class="nTo" data-k="${k}" value="${E(n.to || "")}" ${editable ? "" : "readonly"}
+          placeholder="${editable ? "customer@company.com - not in the upload sheet, type it or fill it in Outlook" : "(fill in Outlook)"}" aria-label="To address for ${E(n.customer)}"></label>
+      ${editable && !n.to ? `<span class="note" style="color:var(--amber); margin-top:-4px">No e-mail address for this customer in the upload sheet.</span>` : ""}
+      <label class="f">Subject
+        <input type="text" class="nSubj" data-k="${k}" value="${E(n.subject)}" ${editable ? "" : "readonly"} aria-label="Subject for ${E(n.customer)}"></label>
+      <textarea class="nBody" data-k="${k}" ${editable ? "" : "readonly"} aria-label="Notice for ${E(n.customer)}">${E(n.body)}</textarea>
+      ${!editable && n.file ? `<div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap">
+        <button type="button" class="btn primary olk" data-k="${k}">✉ Open in Outlook</button>
+        <span class="note olkMsg" data-k="${k}">${n.to ? "To: " + E(n.to) : "Add the To address in Outlook"}</span>
+        ${sentDemo(r, n.customer) ? `<span class="pill p-green">✓ Sent (POC demo)</span>` : ""}</div>`
+        : editable ? `<span class="note">✉ The Open in Outlook button appears here after you approve.</span>` : ""}</div>`).join("")}
     </div></section>`;
+}
+
+function sentDemo(r, customer) {
+  return r.bulk_send_demo && (r.bulk_send_demo.customers || []).includes(customer);
+}
+
+function bulkBox(list, r) {
+  if (job.status !== "APPROVED" || !list.some((n) => n.file)) return "";
+  const b = r.bulk_send_demo, noTo = list.filter((n) => !n.to).length;
+  return `<div class="bulk">
+    <div><b>📨 Bulk send</b> <span class="pill p-amber">POC demo - nothing is sent</span>
+      <div class="note" style="margin-top:4px">${b ? `Marked as sent by <b>${E(b.who)}</b> on ${AIDA.when(b.at)} - ${b.customers.length} e-mail(s). In production this sends through Microsoft 365 (needs the Mail.Send permission).`
+        : `Sends all ${list.length} e-mails in one go. In production this goes through Microsoft 365 (needs the Mail.Send permission); in this POC it only records the step.${noTo ? ` <span style="color:var(--amber)">${noTo} have no To address.</span>` : ""}`}</div></div>
+    <button type="button" class="btn go" id="bulkBtn" ${b ? "disabled" : ""}>${b ? "✓ Sent (demo)" : `Send all ${list.length} e-mails`}</button>
+  </div>`;
+}
+
+function mailto(n) {
+  return `mailto:${(n.to || "").split(/;\s*/).filter(Boolean).map(encodeURIComponent).join(",")}?subject=${encodeURIComponent(n.subject)}&body=${encodeURIComponent(n.body)}`;
+}
+
+function wireMail() {
+  const list = job.result.approved_notices || [];
+  document.querySelectorAll(".olk").forEach((btn) => btn.onclick = async () => {
+    const n = list[+btn.dataset.k], msg = document.querySelector(`.olkMsg[data-k="${btn.dataset.k}"]`);
+    btn.disabled = true;
+    try {
+      await AIDA.post(`/api/jobs/${job.id}/open/${encodeURIComponent(n.file)}`);
+      msg.innerHTML = "✓ Opened in Outlook - check it and press Send";
+    } catch (e) {   // not on the AIDA PC, or no desktop Outlook: let the browser hand it to the mail app
+      window.location.href = mailto(n);
+      msg.textContent = "Opening your mail app…";
+    }
+    setTimeout(() => { btn.disabled = false; }, 1500);
+  });
+  const bb = $("bulkBtn");
+  if (bb) bb.onclick = async () => {
+    const who = AIDA.who() || prompt("Your name");
+    if (!who) return;
+    AIDA.setWho(who);
+    if (!confirm(`POC demo: mark all ${list.length} customer e-mails as sent?\n\nNothing is actually sent - real sending needs the Microsoft 365 Mail.Send permission.`)) return;
+    bb.disabled = true;
+    try { job = await AIDA.post(`/api/jobs/${job.id}/bulk-send-demo`, { who, names: list.map((n) => n.customer) }); render(); }
+    catch (e) { alert(e.message); bb.disabled = false; }
+  };
 }
 
 function decision(r) {
   if (job.status !== "READY") {
     return `<section class="card rise"><h2>${job.status === "APPROVED" ? "Approved" : E(job.status)}</h2>
       <p class="note">By <b>${E(job.decided_by)}</b> on ${AIDA.when(job.decided_at)} · Teams: ${E(r.teams_result || "–")}</p>
-      <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:8px">${(job.output_names || []).map((n) =>
-        `<a class="btn ghost" href="/api/jobs/${job.id}/files/${encodeURIComponent(n)}">⬇ ${E(n)}</a>`).join("")}</div></section>`;
+      <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:8px">${(job.output_names || []).filter((n) => !/\.eml$/i.test(n)).map((n) =>
+        `<a class="btn ghost" href="/api/jobs/${job.id}/files/${encodeURIComponent(n)}">⬇ ${E(n)}</a>`).join("")}</div>
+      ${(job.output_names || []).some((n) => /\.eml$/i.test(n)) ? `<p class="note" style="margin-top:10px">Customer e-mails: use <b>✉ Open in Outlook</b> or <b>Bulk send</b> in the Customer e-mails section above.</p>` : ""}</section>`;
   }
   const teamsOn = status && status.teams;
   return `<div class="bar">
@@ -269,18 +351,20 @@ function decision(r) {
       <input type="text" id="who" placeholder="Your name" value="${E(AIDA.who())}" style="max-width:180px" aria-label="Your name">
       <input type="text" id="note" class="grow" placeholder="Note (optional)" aria-label="Note">
       <button class="btn ghost" id="rej">Reject</button>
-      <button class="btn go" id="ok">Approve</button>
+      <button class="btn go" id="ok">${(r.notices || []).length ? "Approve &amp; create Outlook drafts" : "Approve"}</button>
     </div><div id="decErr" class="err hidden"></div>`;
 }
 
 function wire() {
+  wireMail();
   if (job.status !== "READY") return;
   const send = async (what) => {
     const who = $("who").value.trim();
     if (!who) { $("decErr").textContent = "Enter your name first."; $("decErr").classList.remove("hidden"); return; }
     AIDA.setWho(who);
     const base = job.result.notices || [];
-    const ns = base.map((n, k) => ({ ...n, subject: document.querySelector(`.nSubj[data-k="${k}"]`).value,
+    const ns = base.map((n, k) => ({ ...n, to: document.querySelector(`.nTo[data-k="${k}"]`).value.trim(),
+      subject: document.querySelector(`.nSubj[data-k="${k}"]`).value,
       body: document.querySelector(`.nBody[data-k="${k}"]`).value, on: document.querySelector(`.nOn[data-k="${k}"]`).checked }))
       .filter((n) => n.on).map(({ on, ...n }) => n);
     $("ok").disabled = $("rej").disabled = true;
@@ -290,6 +374,12 @@ function wire() {
     } catch (e) { $("decErr").textContent = e.message; $("decErr").classList.remove("hidden"); $("ok").disabled = $("rej").disabled = false; }
   };
   $("ok").onclick = () => send("approve");
+  const ta = $("toApprove");
+  if (ta) ta.onclick = () => {
+    if ($("who").value.trim()) return send("approve");
+    $("who").scrollIntoView({ behavior: "smooth", block: "center" }); $("who").focus();
+    $("decErr").textContent = "Enter your name, then press Approve & create Outlook drafts."; $("decErr").classList.remove("hidden");
+  };
   $("rej").onclick = () => send("reject");
 }
 

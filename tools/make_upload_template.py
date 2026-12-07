@@ -23,16 +23,16 @@ from aida.tasks.tracking import CARRIER_PREFIX                     # noqa: E402
 from aida.tracking_providers import SafeCubeProvider, live_configured  # noqa: E402
 
 OUT = ROOT / "data" / "demo" / "tracking" / "AIDA shipment upload template.xlsx"
-HEAD = ["Container No", "Carrier", "Customer", "Our Ref", "Promised ETA", "Notes"]
+HEAD = ["Container No", "Carrier", "Customer", "Customer Email", "Our Ref", "Promised ETA", "Notes"]
 
-# (number, carrier, customer, our ref, promised ETA = sandbox ETA + days (None = no date), note)
+# (number, carrier, customer, customer e-mail, our ref, promised ETA = sandbox ETA + days (None = no date), note)
 ROWS = [
-    ("ZZZZ0000000", "", "Lanka Tea Exporters", "CMB-EXP-24117", -2, "Example: will show DELAYED"),
-    ("ZZZZ3000005", "", "Harbour Coir Mills", "CMB-EXP-24121", -4, "Example: transhipment, DELAYED"),
-    ("ZZZZ1000003", "", "Southern Gem Exports", "CMB-EXP-24130", +3, "Example: on track"),
-    ("ZZZZ0000002", "", "Blue Ocean Seafoods", "CMB-EXP-24133", None, "Example: carrier has no data yet"),
-    ("CSNU4384850", "COSCO", "Blue Ocean Seafoods", "CMB-EXP-24135", None, "Example: typing error - wrong check digit"),
-    ("603-12345675", "SriLankan Cargo", "Lanka Tea Exporters", "CMB-AIR-0081", None, "Example: air waybill"),
+    ("ZZZZ0000000", "", "Lanka Tea Exporters", "logistics@lankatea-sample.example", "CMB-EXP-24117", -2, "Example: will show DELAYED"),
+    ("ZZZZ3000005", "", "Harbour Coir Mills", "shipping@harbourcoir-sample.example", "CMB-EXP-24121", -4, "Example: transhipment, DELAYED"),
+    ("ZZZZ1000003", "", "Southern Gem Exports", "exports@southerngem-sample.example", "CMB-EXP-24130", +3, "Example: on track"),
+    ("ZZZZ0000002", "", "Blue Ocean Seafoods", "ops@blueocean-sample.example", "CMB-EXP-24133", None, "Example: carrier has no data yet"),
+    ("CSNU4384850", "COSCO", "Blue Ocean Seafoods", "ops@blueocean-sample.example", "CMB-EXP-24135", None, "Example: typing error - wrong check digit"),
+    ("603-12345675", "SriLankan Cargo", "Lanka Tea Exporters", "logistics@lankatea-sample.example", "CMB-AIR-0081", None, "Example: air waybill"),
 ]
 
 
@@ -57,19 +57,19 @@ def main():
         c.font = Font(bold=True, color=white)
         c.fill = PatternFill("solid", fgColor=navy)
         c.alignment = Alignment(vertical="center")
-    for num, carrier, cust, ref, delta, note in ROWS:
+    for num, carrier, cust, mail, ref, delta, note in ROWS:
         eta = etas.get(num)
         promised = None
         if delta is not None:
             base = date.fromisoformat(eta) if eta else date.today() + timedelta(days=7)
             promised = base + timedelta(days=delta)
-        ws.append([num, carrier, cust, ref, promised, note])
+        ws.append([num, carrier, cust, mail, ref, promised, note])
     for row in ws.iter_rows(min_row=2, max_row=ws.max_row):
-        row[4].number_format = "dd-mmm-yyyy"
+        row[5].number_format = "dd-mmm-yyyy"
         for c in row:
             c.border = Border(bottom=thin)
-        row[5].font = Font(italic=True, color="667085")
-    for col, w in zip("ABCDEF", (18, 18, 26, 16, 15, 42)):
+        row[6].font = Font(italic=True, color="667085")
+    for col, w in zip("ABCDEFG", (18, 18, 26, 34, 16, 15, 42)):
         ws.column_dimensions[col].width = w
     ws.row_dimensions[1].height = 22
     ws.freeze_panes = "A2"
@@ -87,7 +87,9 @@ def main():
         ("2. Only 'Container No' is required. It also accepts B/L numbers (e.g. COSU6301234567) and AWB numbers.", False),
         ("3. Carrier is optional - AIDA reads it from the number prefix (COSU = COSCO, MSKU = Maersk, ...). "
          "Fill it for leased containers (TGHU, TCNU, ...).", False),
-        ("4. Customer + Promised ETA let AIDA flag delays against what you promised the customer and draft the delay notice.", False),
+        ("4. Customer + Promised ETA let AIDA flag delays against what you promised the customer - AIDA writes each customer a status e-mail for all their shipments.", False),
+        ("   Customer Email is where the customer e-mail goes (several addresses: separate with ;). It fills the To line of the "
+         "Outlook draft - a person still checks it and presses Send.", False),
         ("5. Our Ref is your job / file number - it is shown in the report. Notes are ignored by AIDA.", False),
         ("6. Upload the file on the Shipment tracking page, choose Live (SafeCube API) or Demo data, and press Track.", False),
         ("", False),
@@ -95,14 +97,16 @@ def main():
         ("- Checks every number (ISO 6346 check digit, AWB check) and finds the carrier.", False),
         ("- Tracks each shipment through the official SafeCube tracking API (no website scraping).", False),
         ("- Compares the ETA with the promised date and with the last check: delayed, ETA changed, arrived, not found.", False),
-        ("- Claude writes the Teams update and one delay e-mail per affected customer; a person approves before anything is sent.", False),
+        ("- Claude writes the Teams update and one status e-mail per customer (delays first); a person approves, then opens each "
+         "e-mail in Outlook as a ready draft and presses Send. AIDA never sends e-mail itself.", False),
         ("", False),
         ("Credits", True),
         ("- Each real shipment uses 1 trial credit the first time it is tracked; re-checks in the same period are free.", False),
         ("- Example numbers starting ZZZZ are SafeCube test numbers: free, simulated journeys. Delete them for real use.", False),
         ("", False),
         ("Personal data", True),
-        ("- Put company names only - no personal names, phone numbers or e-mail addresses (PDPA).", False),
+        ("- Use company names and the customer's shared business mailbox (e.g. logistics@company.com), not personal "
+         "names, phone numbers or private e-mail addresses (PDPA). E-mail addresses are never sent to Claude.", False),
     ]
     for t, bold in lines:
         hw.append([t])

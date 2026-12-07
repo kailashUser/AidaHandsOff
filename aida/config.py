@@ -45,6 +45,7 @@ AGENCY_NAME = os.getenv("AIDA_AGENCY_NAME", "the Agency")
 
 # Tracking
 TRACKING_DELAY_DAYS = int(os.getenv("AIDA_TRACKING_DELAY_DAYS", "1"))  # ETA moved later by more than this = delay
+TRACKING_OLD_TRIP_DAYS = int(os.getenv("AIDA_TRACKING_OLD_TRIP_DAYS", "60"))  # carrier dates all older = an earlier trip
 
 # Crew
 CREW_EXPIRY_WARN_DAYS = int(os.getenv("AIDA_CREW_EXPIRY_WARN_DAYS", "90"))

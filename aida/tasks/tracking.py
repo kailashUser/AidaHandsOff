@@ -1,13 +1,13 @@
 """
 Task 3 - Shipment tracking: shipment numbers in, where each one is out, changes flagged, Teams card and
-customer delay notices for a person to approve.
+customer status e-mails for a person to approve.
 
     1. input: Excel/CSV (any columns - containers, BLs, AWBs are found by pattern) or pasted text / an e-mail
        (Claude pulls the numbers, customer and promised date out of free text)
     2. each number: type (container / BL / AWB), check digit, carrier from the prefix
     3. official tracking API via aida.tracking_providers (SafeCube live, or demo data - chosen per run)
     4. compare with the last check and with the customer's promised date -> delayed, ETA moved, arrived, no update
-    5. Claude writes the Teams briefing and one delay notice per affected customer
+    5. Claude writes the Teams briefing and one status e-mail per customer (delays first)
     6. a person approves -> Teams card posted, Excel report and notice drafts (.eml) written
 """
 import json
@@ -116,6 +116,8 @@ COLS = {"ref": ["container", "container no", "container number", "cntr", "cntr n
                 "bill of lading", "awb", "awb no", "shipment", "shipment no", "reference", "tracking no", "booking",
                 "container / bl no", "container or bl no", "container / bl / awb no", "shipment number"],
         "customer": ["customer", "customer name", "shipper", "consignee", "client"],
+        "email": ["customer email", "customer e-mail", "email", "e-mail", "email address", "e-mail address",
+                  "contact email", "notify email", "notice email", "send to"],
         "carrier": ["carrier", "line", "shipping line", "airline"],
         "promised_eta": ["promised eta", "customer eta", "expected eta", "eta", "required date", "delivery date",
                          "promised date"],
@@ -124,6 +126,25 @@ COLS = {"ref": ["container", "container no", "container number", "cntr", "cntr n
 
 def _norm(s) -> str:
     return re.sub(r"[^a-z0-9]", "", str(s).lower())
+
+
+RE_EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
+
+
+def clean_emails(raw, strict: bool = False) -> str:
+    """'a@x.com; b@y.com' (comma, semicolon or space separated) -> 'a@x.com; b@y.com', duplicates removed.
+    strict: raise ValueError on anything that is not an e-mail address (used when a person approves)."""
+    out = []
+    for part in re.split(r"[,;\s]+", str(raw or "").strip()):
+        part = part.strip().strip("<>").lower()
+        if not part:
+            continue
+        if RE_EMAIL.match(part):
+            if part not in out:
+                out.append(part)
+        elif strict:
+            raise ValueError(f'"{part}" is not an e-mail address')
+    return "; ".join(out)
 
 
 def _rows_from_sheet(path: Path) -> list[dict]:
@@ -223,6 +244,13 @@ def assess(row: dict, t: dict, prev: dict | None, today: date) -> list[dict]:
     flags = []
     if not t["found"]:
         return [{"flag": "NOT_FOUND", "text": t.get("error") or "Not found at the carrier"}]
+    # containers are reused: if every date the carrier gives is months old, it is showing an earlier trip
+    dates = [d for d in (t.get("ata"), t.get("eta"), t.get("last_event_date")) if d]
+    newest = max((date.fromisoformat(x) for x in map(to_date, dates) if x), default=None)
+    if newest and (today - newest).days > config.TRACKING_OLD_TRIP_DAYS:
+        return [{"flag": "NOT_FOUND", "old_trip": True,
+                 "text": f"Carrier only shows an earlier trip of this container (last date {newest}) - "
+                         "this shipment is not published yet"}]
     promised = to_date(row.get("promised_eta")) if row.get("promised_eta") else None
     late = _days(t["eta"], promised)
     if late is not None and late > config.TRACKING_DELAY_DAYS and t["stage"] < 5:
@@ -266,10 +294,14 @@ check, arrived, not found, no update). Be short and concrete: which shipments ne
 with the same cause (same vessel, same port). At most 5 bullets of at most 30 words; name the worst cases, not every
 shipment. Use only the data given. Plain text, no Markdown."""
 
-NOTICE_PROMPT = """You write short, honest, professional delay notices from a freight forwarder's customer service team
-to its customers. One notice per customer listed. Mention each delayed shipment (number, vessel, new ETA, days late
-against the promised date) in a short list, apologise once, say the team is following up with the carrier, and offer
-to help. Do not promise dates beyond the ETA given; do not blame anyone. Sign as "{team}". Plain text, no Markdown."""
+NOTICE_PROMPT = """You write short, clear shipment status e-mails from a freight forwarder's customer service team to its
+customers. One e-mail per customer listed, covering every shipment listed for that customer. For each shipment give one
+line: number, where it is now (status, vessel, route) and the expected arrival. Shipments marked delayed: say the new ETA
+and how many days later than promised, apologise once in the e-mail, and say the team is following up with the carrier.
+Arrived: say it has arrived. Not found: say the carrier has not published tracking yet and you will update them - do not
+alarm. Put delayed shipments first. Do not promise dates beyond the ETA given; do not blame anyone; use only the data
+given. Subject: say "delay" only if a shipment is delayed, otherwise "status update". Sign as "{team}". Plain text, no
+Markdown, no tables."""
 
 
 def template_brief(summary: dict, attention: list[dict]) -> dict:
@@ -292,35 +324,83 @@ def brief(summary: dict, attention: list[dict], job_id) -> dict:
         return template_brief(summary, attention)
 
 
+def _team() -> str:
+    return "Customer Service" + (f", {config.AGENCY_NAME}" if config.AGENCY_NAME else "")
+
+
+def _state(i: dict) -> str:
+    fl = {f["flag"] for f in i.get("flags", [])}
+    return ("not_found" if "NOT_FOUND" in fl or not i.get("found") else "delayed" if "DELAYED" in fl else
+            "arrived" if "ARRIVED" in fl or i.get("ata") else "on_track")
+
+
+def _days_late(i: dict):
+    return next((f.get("days") for f in i.get("flags", []) if f["flag"] == "DELAYED"), None)
+
+
 def template_notice(customer: str, items: list[dict]) -> dict:
-    lines = "\n".join(f"- {i['ref']}: {i.get('vessel') or ''}, now expected {i['eta']} "
-                      f"({next(f['days'] for f in i['flags'] if f['flag'] == 'DELAYED')} days later than planned)" for i in items)
-    return {"customer": customer, "subject": f"Shipment delay update - {len(items)} shipment(s)",
-            "body": f"Dear {customer} team,\n\nWe would like to let you know about a delay to the following shipments:\n\n"
-                    f"{lines}\n\nWe are sorry for the inconvenience. We are following up with the carrier and will update "
-                    f"you if anything changes.\n\nKind regards,\nCustomer Service, {config.AGENCY_NAME}",
-            "by": "template"}
+    def line(i):
+        where = ", ".join(x for x in (i.get("status"), i.get("vessel"),
+                                      " - ".join(x for x in (i.get("pol"), i.get("pod")) if x)) if x)
+        st = _state(i)
+        if st == "delayed":
+            return f"- {i['ref']}: {where}. Now expected {i['eta']} ({_days_late(i)} days later than planned)."
+        if st == "arrived":
+            return f"- {i['ref']}: arrived{(' at ' + i['pod']) if i.get('pod') else ''}{(' on ' + i['ata']) if i.get('ata') else ''}."
+        if st == "not_found":
+            return f"- {i['ref']}: the carrier has not published tracking yet - we will update you."
+        return f"- {i['ref']}: {where}. Expected {i.get('eta') or 'date to be confirmed'}" + (" - on time." if i.get("promised_eta") else ".")
+    items = sorted(items, key=lambda i: ["delayed", "on_track", "arrived", "not_found"].index(_state(i)))
+    late = sum(1 for i in items if _state(i) == "delayed")
+    sorry = ("\n\nWe are sorry for the delay. We are following up with the carrier and will update you if anything changes."
+             if late else "\n\nWe will let you know if anything changes.")
+    return {"customer": customer,
+            "subject": (f"Shipment delay update - {late} of {len(items)} shipment(s)" if late
+                        else f"Shipment status update - {len(items)} shipment(s)"),
+            "body": f"Dear {customer} team,\n\nHere is the latest status of your shipments:\n\n"
+                    + "\n".join(line(i) for i in items) + sorry
+                    + f"\n\nKind regards,\n{_team()}",
+            "delayed": late, "shipments": len(items), "by": "template"}
 
 
-def delay_notices(items: list[dict], job_id) -> list[dict]:
+def customer_notices(items: list[dict], job_id) -> list[dict]:
+    """one status e-mail per customer for everything tracked (delays first); "to" comes from the upload sheet's
+    e-mail column and is added here, after Claude - e-mail addresses are never sent to Claude"""
+    notices = _customer_notices(items, job_id)
+    to = {}
+    for i in items:
+        if i.get("customer") and i.get("email"):
+            to.setdefault(i["customer"], []).append(i["email"])
+    for n in notices:
+        n["to"] = clean_emails("; ".join(to.get(n["customer"], [])))
+    notices.sort(key=lambda n: (-n.get("delayed", 0), n["customer"]))
+    return notices
+
+
+def _customer_notices(items: list[dict], job_id) -> list[dict]:
     by_cust = {}
     for i in items:
-        if i.get("customer") and any(f["flag"] == "DELAYED" for f in i["flags"]):
+        if i.get("customer"):
             by_cust.setdefault(i["customer"], []).append(i)
     if not by_cust:
         return []
     if not ai.ai_status()["configured"]:
         return [template_notice(c, v) for c, v in by_cust.items()]
-    facts = {c: [{"ref": i["ref"], "vessel": i.get("vessel"), "pol": i.get("pol"), "pod": i.get("pod"),
-                  "new_eta": i["eta"], "promised": i.get("promised_eta"), "status": i.get("status"),
-                  "days_late": next(f["days"] for f in i["flags"] if f["flag"] == "DELAYED")} for i in v]
-             for c, v in by_cust.items()}
+    def fact(i):
+        if _state(i) == "not_found":   # no carrier details: they may belong to an earlier trip of the container
+            return {"ref": i["ref"], "state": "not_found"}
+        return {"ref": i["ref"], "state": _state(i), "status": i.get("status"), "location": i.get("location"),
+                "vessel": i.get("vessel"), "pol": i.get("pol"), "pod": i.get("pod"), "eta": i.get("eta"),
+                "arrived_on": i.get("ata"), "promised": i.get("promised_eta"), "days_late": _days_late(i)}
+    facts = {c: [fact(i) for i in v] for c, v in by_cust.items()}
+    meta = {c: {"delayed": sum(1 for i in v if _state(i) == "delayed"), "shipments": len(v)} for c, v in by_cust.items()}
     try:
-        n = ai.extract("tracking_delay_notices", Notices,
-                       NOTICE_PROMPT.format(team=f"Customer Service, {config.AGENCY_NAME}"),
-                       "Customers and their delayed shipments:\n" + json.dumps(facts, default=str), job_id, max_tokens=6000)
+        n = ai.extract("tracking_customer_notices", Notices,
+                       NOTICE_PROMPT.format(team=_team()),
+                       "Customers and their shipments:\n" + json.dumps(facts, default=str), job_id,
+                       max_tokens=min(16000, 1500 + 700 * len(by_cust)))
         got = {x.customer: x for x in n.notices}
-        return [{"customer": c, "subject": got[c].subject, "body": got[c].body, "by": "ai"} if c in got
+        return [{"customer": c, "subject": got[c].subject, "body": got[c].body, **meta[c], "by": "ai"} if c in got
                 else template_notice(c, v) for c, v in by_cust.items()]
     except ai.AIError:
         return [template_notice(c, v) for c, v in by_cust.items()]
@@ -347,6 +427,7 @@ def run(path: Path | None, text: str = "", job_id: int | None = None, demo_day: 
             continue
         seen.add(idf["ref"])
         base = {"input": r["ref"], "customer": r.get("customer") or None, "our_ref": r.get("our_ref") or None,
+                "email": clean_emails(r.get("email")) or None,
                 "promised_eta": to_date(r.get("promised_eta")) if r.get("promised_eta") else None, **idf}
         if idf["valid"] and live and idf["ref_type"] == "AWB":
             base = {**base, "valid": False, "problem": "Air waybill - the ocean tracking API does not cover air cargo; "
@@ -393,7 +474,7 @@ def run(path: Path | None, text: str = "", job_id: int | None = None, demo_day: 
     attention = [i for i in items if any(f["flag"] in ("DELAYED", "ETA_CHANGED", "NOT_FOUND", "NO_UPDATE") for f in i["flags"])]
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(2) as ex:  # the two Claude calls do not depend on each other
-        fb, fn = ex.submit(brief, summary, attention, job_id), ex.submit(delay_notices, items, job_id)
+        fb, fn = ex.submit(brief, summary, attention, job_id), ex.submit(customer_notices, items, job_id)
         b, notices = fb.result(), fn.result()
     demo = getattr(provider, "is_demo", False)
     return {"task": "TRACKING", "summary": f"{summary['tracked']} shipments: {summary['delayed']} delayed, "
@@ -402,7 +483,7 @@ def run(path: Path | None, text: str = "", job_id: int | None = None, demo_day: 
             "read_by": read_by, "counts": summary, "items": items, "invalid": invalid, "brief": b,
             "notices": notices, "card": teams_card(summary, attention, b, today, demo),
             "suggested_action": "Approve to post the update to Teams and save the report"
-                                + (f" and {len(notices)} customer delay notice(s)." if notices else ".")}
+                                + (f" and {len(notices)} customer e-mail(s)." if notices else ".")}
 
 
 # ----------------------------------------------------------------------------- Teams card (Adaptive Card)
@@ -448,7 +529,7 @@ def post_to_teams(card: dict) -> str:
 
 
 # ----------------------------------------------------------------------------- approval: write the outputs
-REPORT_COLS = ["ref", "ref_type", "carrier", "customer", "our_ref", "status", "location", "vessel", "voyage", "pol",
+REPORT_COLS = ["ref", "ref_type", "carrier", "customer", "email", "our_ref", "status", "location", "vessel", "voyage", "pol",
                "pod", "etd", "eta", "promised_eta", "prev_eta", "ata", "flags", "source"]
 
 
@@ -474,14 +555,22 @@ def write_outputs(job_id: int, result: dict, notices: list[dict]) -> list[str]:
     card = out / "teams_card.json"
     card.write_text(json.dumps(result["card"], indent=2), encoding="utf-8")
     files.append(str(card))
+    import os
+    sender = os.getenv("AIDA_NOTICE_FROM", "").strip()   # empty: Outlook uses the person's own account
     for n in notices:
         msg = EmailMessage()
-        msg["From"], msg["To"], msg["Subject"] = config.CLAIM_FROM, "", n["subject"]
+        if sender:
+            msg["From"] = sender
+        to = clean_emails(n.get("to"))
+        if to:
+            msg["To"] = ", ".join(to.split("; "))
+        msg["Subject"] = re.sub(r"[\r\n]+", " ", n["subject"]).strip()
         msg["Date"] = formatdate(localtime=True)
-        msg["X-Unsent"] = "1"
+        msg["X-Unsent"] = "1"   # Outlook opens it as a draft with a Send button
         msg.set_content(n["body"])
         safe = re.sub(r"[^A-Za-z0-9]+", "_", n["customer"]).strip("_")[:40]
-        p = out / f"delay_notice_{safe}.eml"
+        p = out / f"customer_update_{safe}.eml"
         p.write_bytes(bytes(msg))
+        n["file"] = p.name
         files.append(str(p))
     return files

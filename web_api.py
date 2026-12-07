@@ -311,6 +311,11 @@ def approve(job_id: int, d: Decision):
     elif j["task"] == "TRACKING":
         notices = d.notices if d.notices is not None else r.get("notices", [])
         notices = [n for n in notices if n.get("body", "").strip()]
+        for n in notices:
+            try:
+                n["to"] = tracking.clean_emails(n.get("to"), strict=True)
+            except ValueError as e:
+                raise HTTPException(400, f"{n.get('customer')}: {e}. Fix the To address, or leave it empty.")
         teams = "skipped"
         if d.post_teams:
             try:
@@ -348,6 +353,48 @@ def reject(job_id: int, d: Decision):
         raise HTTPException(400, "Enter your name to reject.")
     store.update_job(job_id, status="REJECTED", decided_by=d.who, decided_at=store.now(), decision_note=d.note)
     store.audit(job_id, d.who, "REJECTED", d.note)
+    return job_detail(job_id)
+
+
+@app.post("/api/jobs/{job_id}/open/{name}")
+def open_in_outlook(job_id: int, name: str):
+    """open an approved e-mail draft (.eml) in the desktop mail app on this PC (Outlook opens it as an unsent draft).
+    Works because AIDA runs on the person's own machine; the page falls back to a mailto: link otherwise."""
+    p = (config.OUTBOX / f"job{job_id}" / _safe_name(name)).resolve()
+    if p.suffix.lower() != ".eml" or not p.is_file() or (config.OUTBOX / f"job{job_id}").resolve() not in p.parents:
+        raise HTTPException(404, "No such e-mail draft")
+    if not hasattr(os, "startfile"):
+        raise HTTPException(501, "Opening Outlook directly works on Windows only")
+    try:
+        os.startfile(str(p))  # noqa: S606 - a file AIDA wrote itself, inside the job's outbox
+    except OSError as e:
+        raise HTTPException(500, f"Could not open the draft: {e}")
+    return {"opened": p.name}
+
+
+class BulkSend(BaseModel):
+    who: str
+    names: list[str]
+
+
+@app.post("/api/jobs/{job_id}/bulk-send-demo")
+def bulk_send_demo(job_id: int, b: BulkSend):
+    """POC only: records that a person pressed Bulk send. Nothing is sent - real sending needs the Microsoft 365
+    Mail.Send permission, which this proof of concept does not have."""
+    j = store.get_job(job_id)
+    if not j or j["task"] != "TRACKING" or j["status"] != "APPROVED":
+        raise HTTPException(409, "Approve the tracking job first.")
+    if not b.who.strip():
+        raise HTTPException(400, "Enter your name.")
+    r = j["result"]
+    picked = [n for n in r.get("approved_notices", []) if n.get("customer") in set(b.names)]
+    if not picked:
+        raise HTTPException(400, "Tick at least one e-mail.")
+    r["bulk_send_demo"] = {"who": b.who.strip(), "at": store.now(), "customers": [n["customer"] for n in picked],
+                           "with_address": sum(1 for n in picked if n.get("to"))}
+    store.update_job(job_id, result=r)
+    store.audit(job_id, b.who.strip(), "BULK_SEND_DEMO",
+                f"{len(picked)} e-mail(s) marked as sent in the POC - nothing was sent")
     return job_detail(job_id)
 
 
