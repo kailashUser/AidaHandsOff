@@ -4,8 +4,8 @@
     {
       "name": "aida-web",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["-m", "uvicorn", "web_api:app", "--host", "127.0.0.1", "--port", "8020"],
-      "port": 8020
+      "runtimeArgs": ["-m", "uvicorn", "web_api:app", "--host", "127.0.0.1", "--port", "8021"],
+      "port": 8021
     }
   ]
 }
